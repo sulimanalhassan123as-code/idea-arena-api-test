@@ -1,6 +1,7 @@
 const { getPool } = require('../_lib/db');
 const { signToken, hashPassword, comparePassword, getAuthUser, extractFingerprint } = require('../_lib/auth');
 const { applyCors } = require('../_lib/cors');
+const { checkLoginRateLimit, sanitizeInput } = require('../_lib/security');
 
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
@@ -11,6 +12,9 @@ module.exports = async (req, res) => {
       const { name, whatsapp, momo, password } = req.body;
       if (!name || !whatsapp || !momo || !password) return res.status(400).json({ error: 'All fields required' });
       if (password.length < 6) return res.status(400).json({ error: 'Password too short (min 6 chars)' });
+      if (name.length > 50) return res.status(400).json({ error: 'Name too long' });
+      if (whatsapp.length > 15 || momo.length > 15) return res.status(400).json({ error: 'Invalid phone number' });
+      if (!/^\d+$/.test(whatsapp) || !/^\d+$/.test(momo)) return res.status(400).json({ error: 'Phone numbers must be digits only' });
       
       const pool = getPool();
       const fp = extractFingerprint(req);
@@ -21,7 +25,7 @@ module.exports = async (req, res) => {
       const result = await pool.query(
         `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address)
          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
-        [name, whatsapp, momo, hashPassword(password), fp.hash, JSON.stringify(fp.raw), fp.ip]
+        [sanitizeInput(name, 50), whatsapp, momo, hashPassword(password), fp.hash, JSON.stringify(fp.raw), fp.ip]
       );
       const u = result.rows[0];
       res.status(201).json({
@@ -36,12 +40,16 @@ module.exports = async (req, res) => {
   }
   
   if (action === 'login' && req.method === 'POST') {
+    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || 'unknown';
+    const rateCheck = checkLoginRateLimit(ip);
+    if (!rateCheck.allowed) return res.status(429).json({ error: `Too many login attempts. Try again in ${rateCheck.retryAfter}s` });
     try {
-      const { identifier, password } = req.body;
-      if (!identifier || !password) return res.status(400).json({ error: 'Phone and password required' });
+      const { identifier, whatsapp, password } = req.body;
+      const phone = identifier || whatsapp;
+      if (!phone || !password) return res.status(400).json({ error: 'Phone and password required' });
       
       const pool = getPool();
-      const result = await pool.query('SELECT * FROM arena_users WHERE whatsapp = $1 OR momo = $1', [identifier]);
+      const result = await pool.query('SELECT * FROM arena_users WHERE whatsapp = $1 OR momo = $1', [phone]);
       if (result.rows.length === 0) return res.status(401).json({ error: 'Account not found. Please sign up.' });
       
       const user = result.rows[0];

@@ -2,6 +2,7 @@ const { getPool } = require('../_lib/db');
 const { getAuthUser } = require('../_lib/auth');
 const { detectAndScore } = require('../_lib/ai');
 const { applyCors } = require('../_lib/cors');
+const { sanitizeInput } = require('../_lib/security');
 
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
@@ -23,6 +24,12 @@ module.exports = async (req, res) => {
       const { category, problem, solution, revenue, cost } = req.body;
       if (!category || !problem || !solution || !revenue || !cost) return res.status(400).json({ error: 'All fields required' });
       if (problem.length < 20 || solution.length < 20) return res.status(400).json({ error: 'Please provide more detail' });
+      if (problem.length > 500 || solution.length > 500 || revenue.length > 300 || cost.length > 300) return res.status(400).json({ error: 'Input too long' });
+      // Sanitize all text inputs
+      const cleanProblem = sanitizeInput(problem, 500);
+      const cleanSolution = sanitizeInput(solution, 500);
+      const cleanRevenue = sanitizeInput(revenue, 300);
+      const cleanCost = sanitizeInput(cost, 300);
       
       const pool = getPool();
       const userResult = await pool.query('SELECT status, suspended_until, submissions_today, last_submission_date, rank FROM arena_users WHERE id = $1', [authUser.id]);
@@ -43,7 +50,7 @@ module.exports = async (req, res) => {
       const limit = rankLimits[dbUser.rank] || 5;
       if (submissionsToday >= limit) return res.status(429).json({ error: 'Daily limit reached', limit, used: submissionsToday });
       
-      const detection = await detectAndScore(problem, solution, revenue, cost);
+      const detection = await detectAndScore(cleanProblem, cleanSolution, cleanRevenue, cleanCost);
       
       let status = 'pending', aiLabel = 'human';
       let suspended = false;
@@ -69,7 +76,7 @@ module.exports = async (req, res) => {
       const result = await pool.query(
         `INSERT INTO arena_ideas (user_id, category, problem, solution, revenue, cost, ai_score, ai_detection, detection_confidence, originality, clarity, feasibility, income_potential, status)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id, status`,
-        [authUser.id, category, problem, solution, revenue, cost, detection.scores.overall_score, aiLabel, detection.confidence, detection.scores.originality, detection.scores.clarity, detection.scores.feasibility, detection.scores.income_potential, status]
+        [authUser.id, sanitizeInput(category, 50), cleanProblem, cleanSolution, cleanRevenue, cleanCost, detection.scores.overall_score, aiLabel, detection.confidence, detection.scores.originality, detection.scores.clarity, detection.scores.feasibility, detection.scores.income_potential, status]
       );
       await pool.query('UPDATE arena_users SET submissions_today = submissions_today + 1, last_submission_date = CURRENT_DATE WHERE id = $1', [authUser.id]);
       

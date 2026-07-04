@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: idea-arena-api
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node src/index.js
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: JWT_SECRET
+        value: idea-arena-secret-key-2024-ghana
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 5000

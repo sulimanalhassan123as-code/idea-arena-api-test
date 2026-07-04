@@ -46,10 +46,24 @@ module.exports = async (req, res) => {
       const detection = await detectAndScore(problem, solution, revenue, cost);
       
       let status = 'pending', aiLabel = 'human';
+      let suspended = false;
       if (detection.isAi) {
-        status = 'flagged';
-        aiLabel = 'ai';
-        await pool.query('UPDATE arena_users SET offenses = offenses + 1, status = $1, suspended_until = $2 WHERE id = $3', ['suspended', new Date(Date.now() + 3600000), authUser.id]);
+        // Only auto-suspend on HIGH confidence (85+) — lower confidence just flags for review
+        if (detection.confidence >= 85) {
+          status = 'flagged';
+          aiLabel = 'ai';
+          suspended = true;
+          // Get current offense count for progressive suspension
+          const offResult = await pool.query('SELECT offenses FROM arena_users WHERE id = $1', [authUser.id]);
+          const offenses = (offResult.rows[0]?.offenses || 0) + 1;
+          const suspendHours = offenses === 1 ? 1 : 24; // 1hr first, 24hr second+
+          await pool.query('UPDATE arena_users SET offenses = $1, status = $2, suspended_until = $3 WHERE id = $4', 
+            [offenses, 'suspended', new Date(Date.now() + suspendHours * 3600000), authUser.id]);
+        } else {
+          // Low confidence AI flag — mark for admin review but don't suspend
+          status = 'flagged';
+          aiLabel = 'ai';
+        }
       }
       
       const result = await pool.query(
@@ -59,7 +73,7 @@ module.exports = async (req, res) => {
       );
       await pool.query('UPDATE arena_users SET submissions_today = submissions_today + 1, last_submission_date = CURRENT_DATE WHERE id = $1', [authUser.id]);
       
-      res.json({ id: result.rows[0].id, status: result.rows[0].status, isAi: detection.isAi, confidence: detection.confidence, reasons: detection.reasons, scores: detection.scores, suspended: detection.isAi });
+      res.json({ id: result.rows[0].id, status: result.rows[0].status, isAi: detection.isAi, confidence: detection.confidence, reasons: detection.reasons, scores: detection.scores, suspended });
     } catch (err) {
       console.error('Submit error:', err.message);
       res.status(500).json({ error: 'Server error' });

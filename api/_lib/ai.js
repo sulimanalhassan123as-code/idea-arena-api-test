@@ -6,14 +6,13 @@ function getGroq() {
   return groq;
 }
 
+// Only the most obvious AI-specific phrases — common words removed
 const AI_PHRASES = [
-  'delve into', 'delve', 'furthermore', 'moreover', 'additionally',
-  'it is worth noting', 'comprehensive', 'leverage', 'paradigm', 'robust',
-  'innovative', 'cutting-edge', 'seamless', 'holistic', 'streamline',
-  'optimize', 'facilitate', 'embark', 'realm', 'landscape', 'ecosystem',
-  'synergy', 'game-changer', 'disruptive', 'scalable', 'next-generation',
-  'transformative', 'empower', 'harness', 'cultivate', 'navigate',
-  'underpin', 'underscore', 'pivotal', 'intricacies', 'multifaceted',
+  'delve into', 'it is worth noting', 'it\'s worth noting',
+  'in the realm of', 'navigating the landscape', 'in the ecosystem of',
+  'game-changer', 'paradigm shift', 'synergy', 'multifaceted',
+  'underpin', 'underscore', 'pivotal role', 'intricacies',
+  'comprehensive understanding', 'holistic approach',
 ];
 
 function heuristicCheck(text) {
@@ -22,28 +21,47 @@ function heuristicCheck(text) {
   const sentences = text.split(/[.!?]+/).filter(s => s.trim().length > 0);
   
   const aiPhraseHits = AI_PHRASES.filter(phrase => lowerText.includes(phrase));
-  const aiPhraseScore = Math.min(100, aiPhraseHits.length * 15);
-  
-  const avgSentenceLen = words.length / Math.max(1, sentences.length);
-  const lengthScore = avgSentenceLen > 25 ? 30 : avgSentenceLen > 20 ? 15 : 0;
+  const aiPhraseScore = Math.min(40, aiPhraseHits.length * 12);
   
   const sentenceLengths = sentences.map(s => s.split(/\s+/).filter(w => w.length > 0).length);
   const meanLen = sentenceLengths.reduce((a, b) => a + b, 0) / Math.max(1, sentenceLengths.length);
   const variance = sentenceLengths.reduce((sum, len) => sum + Math.pow(len - meanLen, 2), 0) / Math.max(1, sentenceLengths.length);
   const stdDev = Math.sqrt(variance);
-  const varianceScore = stdDev < 3 ? 25 : stdDev < 5 ? 10 : 0;
+  const varianceScore = (stdDev < 2 && meanLen > 22) ? 20 : (stdDev < 3 && meanLen > 25) ? 10 : 0;
   
-  const formalWords = ['therefore', 'thus', 'hence', 'consequently', 'subsequently', 'nevertheless'];
+  const formalWords = ['furthermore', 'moreover', 'consequently', 'subsequently', 'nevertheless', 'notwithstanding'];
   const formalHits = formalWords.filter(w => lowerText.includes(w));
-  const formalityScore = Math.min(20, formalHits.length * 8);
+  const formalityScore = Math.min(15, formalHits.length * 6);
   
-  const personalIndicators = ['i ', 'my ', 'me ', 'we ', 'our ', 'ghana', 'accra', 'kumasi', 'takoradi', 'gh₵', 'cedis', 'momo', 'town', 'village', 'my friend', 'my family'];
+  // Personal indicators — STRONG signal of human writing
+  const personalIndicators = [
+    'i ', 'my ', 'me ', 'we ', 'our ', "i'm", "i've", "i'll",
+    'ghana', 'accra', 'kumasi', 'takoradi', 'tamale', 'tema', 'capecoast',
+    'gh₵', 'cedis', 'cedi', 'momo', 'mobile money',
+    'town', 'village', 'community', 'market',
+    'my friend', 'my family', 'my mother', 'my father', 'my brother', 'my sister',
+    'street', 'junction', 'lorry station', 'trotro', 'tro-tro',
+    'church', 'mosque', 'school', 'university',
+  ];
   const personalHits = personalIndicators.filter(w => lowerText.includes(w));
-  const personalScore = Math.max(0, 20 - personalHits.length * 5);
+  const personalScore = Math.max(-40, -(personalHits.length * 12));
   
-  const totalScore = Math.min(100, aiPhraseScore + lengthScore + varianceScore + formalityScore + personalScore);
+  const wordCount = words.length;
+  const lengthAdjustment = wordCount < 40 ? -15 : wordCount < 60 ? -8 : 0;
   
-  return { score: totalScore, aiPhrases: aiPhraseHits };
+  const informalIndicators = ['gonna', 'wanna', 'cos', 'bcos', 'stuff', 'guys', 'lol', 'honestly', 'tbh', 'na ', 'dey ', 'abi', 'chas'];
+  const informalHits = informalIndicators.filter(w => lowerText.includes(w));
+  const informalScore = Math.max(-25, -(informalHits.length * 10));
+  
+  const totalScore = Math.max(0, Math.min(100, aiPhraseScore + varianceScore + formalityScore + personalScore + lengthAdjustment + informalScore));
+  
+  return { 
+    score: totalScore, 
+    aiPhrases: aiPhraseHits, 
+    personalHits, 
+    informalHits,
+    wordCount,
+  };
 }
 
 async function groqDetection(text) {
@@ -51,13 +69,25 @@ async function groqDetection(text) {
     const response = await getGroq().chat.completions.create({
       messages: [{
         role: 'user',
-        content: `You are an AI content detector. Analyze this text and determine if it was written by a human or AI.
+        content: `You are a conservative AI content detector. Your default assumption is that the text is HUMAN-WRITTEN unless there is overwhelming evidence of AI generation.
 
-Consider: vocabulary patterns, sentence structure, personal voice, common AI phrases, naturalness.
+Only flag as AI if you see MULTIPLE strong indicators:
+- Robotic, overly uniform sentence structure with no personal voice
+- Heavy use of AI-typical phrases (delve, furthermore, moreover, it is worth noting, paradigm, synergy)
+- No personal anecdotes, local references, or informal language
+- Perfectly polished prose with zero typos or casual language
 
-Text: """${text}"""
+Do NOT flag as AI just because:
+- The text is well-written or clear
+- It uses words like "optimize", "innovative", "leverage" (normal people use these)
+- Sentences are somewhat long
+- The text is short or simple
+- There are minor grammar issues (humans make these too)
 
-Respond in JSON ONLY: {"isAi": true/false, "confidence": 0-100, "reasons": ["reason1", ...]}`
+Text to analyze: """${text}"""
+
+Respond in JSON ONLY: {"isAi": true/false, "confidence": 0-100, "reasons": ["reason1", ...]}
+Remember: when in doubt, say human (isAi: false).`
       }],
       model: 'llama-3.3-70b-versatile',
       temperature: 0.1,
@@ -107,20 +137,38 @@ async function detectAndScore(problem, solution, revenue, cost) {
   let isAi = false, confidence = 0, reasons = [];
   
   if (groqResult.isAi !== null && !groqResult.error) {
-    isAi = groqResult.isAi;
+    // Groq gave a verdict — use it but with conservative threshold
+    isAi = groqResult.isAi && groqResult.confidence >= 80;
     confidence = groqResult.confidence;
     reasons = groqResult.reasons || [];
-    if (heuristics.score > 60 && !isAi) {
+    
+    // Only override Groq's "human" verdict if heuristics are EXTREMELY high
+    if (!isAi && heuristics.score >= 85 && heuristics.personalHits.length === 0) {
       isAi = true;
       confidence = Math.max(confidence, heuristics.score);
-      reasons.push('Heuristic analysis detected AI patterns');
+      reasons.push('Strong statistical AI patterns detected');
+    }
+    
+    // If Groq says AI but text has strong personal indicators, trust human signals
+    if (isAi && heuristics.personalHits.length >= 2) {
+      isAi = false;
+      confidence = Math.min(confidence, 40);
+      reasons.push('Personal and local indicators confirm human authorship');
     }
   } else {
-    isAi = heuristics.score > 50;
+    // Groq failed — use heuristics only with HIGH threshold
+    isAi = heuristics.score >= 75;
     confidence = heuristics.score;
     reasons = heuristics.aiPhrases.length > 0
       ? [`AI phrases: ${heuristics.aiPhrases.join(', ')}`]
-      : ['Statistical patterns suggest AI generation'];
+      : (isAi ? ['Statistical patterns suggest AI generation'] : []);
+  }
+  
+  // Final safety: strong personal indicators = never flag as AI
+  if (isAi && heuristics.personalHits.length >= 3) {
+    isAi = false;
+    confidence = Math.min(confidence, 30);
+    reasons = ['Personal and local context confirmed human authorship'];
   }
   
   let scores = null;

@@ -1,7 +1,9 @@
 const { getPool } = require('../_lib/db');
 const { signToken, comparePassword, getAuthUser } = require('../_lib/auth');
+const { applyCors } = require('../_lib/cors');
 
 module.exports = async (req, res) => {
+  if (applyCors(req, res)) return;
   const action = req.query.action;
   const method = req.method;
   

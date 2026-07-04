@@ -1,11 +1,17 @@
-// Minimal Express test on Vercel
-const express = require('express');
-const app = express();
-
-app.use(express.json());
-
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', message: 'Express works on Vercel!' });
-});
-
-module.exports = app;
+export default function handler(req, res) {
+  const { url, method, body, query } = req;
+  
+  if (url === '/api/health' || url.endsWith('/api/health')) {
+    return res.status(200).json({ status: 'ok', message: 'Native serverless works!' });
+  }
+  
+  return res.status(200).json({ 
+    url, 
+    method,
+    message: 'Idea Arena API',
+    env: {
+      db: !!process.env.DATABASE_URL,
+      groq: !!process.env.GROQ_API_KEY,
+    }
+  });
+}

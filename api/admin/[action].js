@@ -109,7 +109,7 @@ module.exports = async (req, res) => {
   if (action === 'activate' && method === 'POST') {
     try {
       const { userId } = req.body;
-      await pool.query('UPDATE arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', userId]);
+      await pool.query('UPDATE arena_users SET status = $1, suspended_until = NULL, offenses = 0 WHERE id = $2', ['active', userId]);
       return res.json({ success: true, message: 'User activated' });
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }

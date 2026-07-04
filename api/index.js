@@ -1,3 +1,4 @@
+// Vercel serverless entry point — no dotenv needed (Vercel injects env vars)
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -13,10 +14,16 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'idea-arena-api', version: '1.0.0', time: new Date().toISOString() });
 });
 
-app.use('/api/auth', require('../src/routes/auth'));
-app.use('/api/ideas', require('../src/routes/ideas'));
-app.use('/api/wallet', require('../src/routes/wallet'));
-app.use('/api/admin', require('../src/routes/admin'));
+// Load routes
+const authRoutes = require('../src/routes/auth');
+const ideasRoutes = require('../src/routes/ideas');
+const walletRoutes = require('../src/routes/wallet');
+const adminRoutes = require('../src/routes/admin');
+
+app.use('/api/auth', authRoutes);
+app.use('/api/ideas', ideasRoutes);
+app.use('/api/wallet', walletRoutes);
+app.use('/api/admin', adminRoutes);
 
 app.use((req, res) => res.status(404).json({ error: 'Endpoint not found' }));
 app.use((err, req, res, next) => {

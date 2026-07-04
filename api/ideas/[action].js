@@ -1,0 +1,83 @@
+const { getPool } = require('../_lib/db');
+const { getAuthUser } = require('../_lib/auth');
+const { detectAndScore } = require('../_lib/ai');
+
+module.exports = async (req, res) => {
+  const action = req.query.action;
+  
+  if (action === 'tiers') {
+    try {
+      const pool = getPool();
+      const result = await pool.query('SELECT * FROM arena_reward_tiers ORDER BY sort_order');
+      return res.json(result.rows.map(t => ({ id: t.id, label: t.label, minScore: t.min_score, points: t.points, cash: parseFloat(t.cash), icon: t.icon, color: t.color })));
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+  
+  if (action === 'submit' && req.method === 'POST') {
+    const authUser = getAuthUser(req);
+    if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+    
+    try {
+      const { category, problem, solution, revenue, cost } = req.body;
+      if (!category || !problem || !solution || !revenue || !cost) return res.status(400).json({ error: 'All fields required' });
+      if (problem.length < 20 || solution.length < 20) return res.status(400).json({ error: 'Please provide more detail' });
+      
+      const pool = getPool();
+      const userResult = await pool.query('SELECT status, suspended_until, submissions_today, last_submission_date, rank FROM arena_users WHERE id = $1', [authUser.id]);
+      if (userResult.rows.length === 0) return res.status(404).json({ error: 'User not found' });
+      
+      const dbUser = userResult.rows[0];
+      if (dbUser.status === 'suspended' && dbUser.suspended_until && new Date(dbUser.suspended_until) > new Date()) {
+        return res.status(403).json({ error: `Suspended until ${new Date(dbUser.suspended_until).toLocaleString()}` });
+      }
+      
+      const today = new Date().toISOString().split('T')[0];
+      let submissionsToday = dbUser.submissions_today;
+      if (dbUser.last_submission_date !== today) {
+        await pool.query('UPDATE arena_users SET submissions_today = 0, last_submission_date = $1 WHERE id = $2', [today, authUser.id]);
+        submissionsToday = 0;
+      }
+      const rankLimits = { Bronze: 5, Silver: 7, Gold: 10, Diamond: 15 };
+      const limit = rankLimits[dbUser.rank] || 5;
+      if (submissionsToday >= limit) return res.status(429).json({ error: 'Daily limit reached', limit, used: submissionsToday });
+      
+      const detection = await detectAndScore(problem, solution, revenue, cost);
+      
+      let status = 'pending', aiLabel = 'human';
+      if (detection.isAi) {
+        status = 'flagged';
+        aiLabel = 'ai';
+        await pool.query('UPDATE arena_users SET offenses = offenses + 1, status = $1, suspended_until = $2 WHERE id = $3', ['suspended', new Date(Date.now() + 3600000), authUser.id]);
+      }
+      
+      const result = await pool.query(
+        `INSERT INTO arena_ideas (user_id, category, problem, solution, revenue, cost, ai_score, ai_detection, detection_confidence, originality, clarity, feasibility, income_potential, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id, status`,
+        [authUser.id, category, problem, solution, revenue, cost, detection.scores.overall_score, aiLabel, detection.confidence, detection.scores.originality, detection.scores.clarity, detection.scores.feasibility, detection.scores.income_potential, status]
+      );
+      await pool.query('UPDATE arena_users SET submissions_today = submissions_today + 1, last_submission_date = CURRENT_DATE WHERE id = $1', [authUser.id]);
+      
+      res.json({ id: result.rows[0].id, status: result.rows[0].status, isAi: detection.isAi, confidence: detection.confidence, reasons: detection.reasons, scores: detection.scores, suspended: detection.isAi });
+    } catch (err) {
+      console.error('Submit error:', err.message);
+      res.status(500).json({ error: 'Server error' });
+    }
+    return;
+  }
+  
+  if (action === 'my') {
+    const user = getAuthUser(req);
+    if (!user) return res.status(401).json({ error: 'Not authenticated' });
+    try {
+      const pool = getPool();
+      const result = await pool.query(
+        `SELECT id, category, problem, solution, ai_score, ai_detection, detection_confidence, originality, clarity, feasibility, income_potential, status, points_awarded, cash_awarded, submitted_at, reviewed_at FROM arena_ideas WHERE user_id = $1 ORDER BY submitted_at DESC`,
+        [user.id]
+      );
+      res.json(result.rows.map(r => ({ id: r.id, category: r.category, problem: r.problem, solution: r.solution, aiScore: r.ai_score, aiDetection: r.ai_detection, detectionConfidence: r.detection_confidence, originality: r.originality, clarity: r.clarity, feasibility: r.feasibility, incomePotential: r.income_potential, status: r.status, pointsAwarded: r.points_awarded, cashAwarded: parseFloat(r.cash_awarded), submittedAt: r.submitted_at, reviewedAt: r.reviewed_at })));
+    } catch (err) { res.status(500).json({ error: 'Server error' }); }
+    return;
+  }
+  
+  res.status(404).json({ error: 'Unknown ideas endpoint' });
+};

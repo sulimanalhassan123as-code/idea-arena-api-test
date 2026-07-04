@@ -1,0 +1,82 @@
+const { getPool } = require('../_lib/db');
+const { signToken, hashPassword, comparePassword, getAuthUser, extractFingerprint } = require('../_lib/auth');
+
+module.exports = async (req, res) => {
+  const action = req.query.action || (req.url?.split('/').pop()?.split('?')[0]);
+  
+  if (action === 'signup' && req.method === 'POST') {
+    try {
+      const { name, whatsapp, momo, password } = req.body;
+      if (!name || !whatsapp || !momo || !password) return res.status(400).json({ error: 'All fields required' });
+      if (password.length < 6) return res.status(400).json({ error: 'Password too short (min 6 chars)' });
+      
+      const pool = getPool();
+      const fp = extractFingerprint(req);
+      
+      const dup = await pool.query('SELECT id FROM arena_users WHERE fingerprint_hash = $1 OR whatsapp = $2 OR momo = $3', [fp.hash, whatsapp, momo]);
+      if (dup.rows.length > 0) return res.status(409).json({ error: 'Account already exists. Please login.' });
+      
+      const result = await pool.query(
+        `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
+        [name, whatsapp, momo, hashPassword(password), fp.hash, JSON.stringify(fp.raw), fp.ip]
+      );
+      const u = result.rows[0];
+      res.status(201).json({
+        token: signToken({ id: u.id, name: u.name, role: 'user' }),
+        user: { id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, xp: u.xp, points: u.points, cashBalance: parseFloat(u.cash_balance), status: u.status },
+      });
+    } catch (err) {
+      if (err.code === '23505') res.status(409).json({ error: 'Account already exists' });
+      else res.status(500).json({ error: 'Server error' });
+    }
+    return;
+  }
+  
+  if (action === 'login' && req.method === 'POST') {
+    try {
+      const { identifier, password } = req.body;
+      if (!identifier || !password) return res.status(400).json({ error: 'Phone and password required' });
+      
+      const pool = getPool();
+      const result = await pool.query('SELECT * FROM arena_users WHERE whatsapp = $1 OR momo = $1', [identifier]);
+      if (result.rows.length === 0) return res.status(401).json({ error: 'Account not found. Please sign up.' });
+      
+      const user = result.rows[0];
+      if (user.status === 'suspended' && user.suspended_until && new Date(user.suspended_until) > new Date()) {
+        return res.status(403).json({ error: `Suspended until ${new Date(user.suspended_until).toLocaleString()}` });
+      }
+      if (user.status === 'suspended' && user.suspended_until && new Date(user.suspended_until) <= new Date()) {
+        await pool.query('UPDATE arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', user.id]);
+        user.status = 'active';
+      }
+      if (!comparePassword(password, user.password_hash)) return res.status(401).json({ error: 'Wrong password' });
+      
+      const fp = extractFingerprint(req);
+      await pool.query('UPDATE arena_users SET ip_address = $1, updated_at = NOW() WHERE id = $2', [fp.ip, user.id]);
+      
+      res.json({
+        token: signToken({ id: user.id, name: user.name, role: 'user' }),
+        user: { id: user.id, name: user.name, whatsapp: user.whatsapp, momo: user.momo, rank: user.rank, xp: user.xp, points: user.points, cashBalance: parseFloat(user.cash_balance), lifetimeEarned: parseFloat(user.lifetime_earned), lifetimeCashout: parseFloat(user.lifetime_cashout), status: user.status },
+      });
+    } catch (err) {
+      res.status(500).json({ error: 'Server error' });
+    }
+    return;
+  }
+  
+  if (action === 'me') {
+    const user = getAuthUser(req);
+    if (!user) return res.status(401).json({ error: 'Not authenticated' });
+    try {
+      const pool = getPool();
+      const result = await pool.query('SELECT id, name, whatsapp, momo, rank, xp, points, cash_balance, lifetime_earned, lifetime_cashout, status, max_submissions_daily FROM arena_users WHERE id = $1', [user.id]);
+      if (result.rows.length === 0) return res.status(404).json({ error: 'User not found' });
+      const u = result.rows[0];
+      res.json({ id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, xp: u.xp, points: u.points, cashBalance: parseFloat(u.cash_balance), lifetimeEarned: parseFloat(u.lifetime_earned), lifetimeCashout: parseFloat(u.lifetime_cashout), status: u.status, maxSubmissionsDaily: u.max_submissions_daily });
+    } catch (err) { res.status(500).json({ error: 'Server error' }); }
+    return;
+  }
+  
+  res.status(404).json({ error: 'Unknown auth endpoint' });
+};

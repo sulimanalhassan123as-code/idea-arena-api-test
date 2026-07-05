@@ -126,5 +126,17 @@ module.exports = async (req, res) => {
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }
   
+  if (action === 'delete-user' && method === 'POST') {
+    try {
+      const { userId } = req.body;
+      // Delete user's ideas first (foreign key), then the user
+      await pool.query('DELETE FROM arena_ideas WHERE user_id = $1', [userId]);
+      await pool.query('DELETE FROM arena_transactions WHERE user_id = $1', [userId]);
+      await pool.query('DELETE FROM arena_payouts WHERE user_id = $1', [userId]);
+      await pool.query('DELETE FROM arena_users WHERE id = $1', [userId]);
+      return res.json({ success: true, message: 'User deleted' });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+  
   res.status(404).json({ error: 'Unknown admin endpoint' });
 };

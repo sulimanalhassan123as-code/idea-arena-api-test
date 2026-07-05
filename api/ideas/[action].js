@@ -80,6 +80,24 @@ module.exports = async (req, res) => {
       );
       await pool.query('UPDATE arena_users SET submissions_today = submissions_today + 1, last_submission_date = CURRENT_DATE WHERE id = $1', [authUser.id]);
       
+      // Send notification webhook to Base44 → Telegram
+      try {
+        const userRow = await pool.query('SELECT name, whatsapp FROM arena_users WHERE id = $1', [authUser.id]);
+        fetch('https://superagent-3da07f65.base44.app/functions/notifyIdeaSubmission', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ideaId: result.rows[0].id,
+            userName: userRow.rows[0]?.name || 'Unknown',
+            userWhatsapp: userRow.rows[0]?.whatsapp || '',
+            category: sanitizeInput(category, 50),
+            score: detection.scores.overall_score,
+            status: result.rows[0].status,
+            isAi: detection.isAi
+          })
+        }).catch(() => {}); // non-blocking, don't fail submission if notification fails
+      } catch (e) { /* notification error — don't block submission */ }
+      
       res.json({ id: result.rows[0].id, status: result.rows[0].status, isAi: detection.isAi, confidence: detection.confidence, reasons: detection.reasons, scores: detection.scores, suspended });
     } catch (err) {
       console.error('Submit error:', err.message);

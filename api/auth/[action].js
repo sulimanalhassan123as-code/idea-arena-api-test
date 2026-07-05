@@ -34,6 +34,24 @@ module.exports = async (req, res) => {
         [sanitizeInput(name, 50), whatsapp, momo, hashPassword(password), fp.hash, JSON.stringify(fp.raw), fp.ip]
       );
       const u = result.rows[0];
+      
+      // Send Telegram notification for new user signup (must await on serverless)
+      try {
+        const botToken = process.env.TELEGRAM_BOT_TOKEN;
+        const chatId = process.env.TELEGRAM_CHAT_ID;
+        if (botToken && chatId) {
+          const safeName = (u.name || 'Unknown').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const msgText = `🎉 <b>New User Registration!</b>\n\n👤 Name: ${safeName}\n📱 WhatsApp: ${u.whatsapp}\n💰 MoMo: ${u.momo}\n📊 Rank: ${u.rank}\n\nTotal users are growing! 📈`;
+          const tgResp = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, text: msgText, parse_mode: 'HTML' })
+          });
+          const tgData = await tgResp.json();
+          if (!tgData.ok) console.error('Telegram signup notification error:', tgData.description);
+        }
+      } catch (e) { console.error('Telegram signup error:', e.message); }
+      
       res.status(201).json({
         token: signToken({ id: u.id, name: u.name, role: 'user' }),
         user: { id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, xp: u.xp, points: u.points, cashBalance: parseFloat(u.cash_balance), status: u.status },

@@ -2,6 +2,21 @@ const { getPool } = require('../_lib/db');
 const { signToken, comparePassword, getAuthUser } = require('../_lib/auth');
 const { applyCors } = require('../_lib/cors');
 
+
+// Send Telegram notification (must be awaited on serverless)
+async function sendTelegramNotification(botToken, chatId, text) {
+  if (!botToken || !chatId) return;
+  try {
+    const resp = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML' })
+    });
+    const data = await resp.json();
+    if (!data.ok) console.error('Telegram error:', data.description);
+  } catch (e) { console.error('Telegram send error:', e.message); }
+}
+
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
   const action = req.query.action;
@@ -85,6 +100,9 @@ module.exports = async (req, res) => {
       let rank = 'Bronze';
       if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
       await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
+      // Notify user via Telegram about approval
+      await sendTelegramNotification(process.env.TELEGRAM_BOT_TOKEN, process.env.TELEGRAM_CHAT_ID, 
+        `✅ <b>Idea Approved!</b>\n\n👤 User idea approved\n⭐ ${points} pts + GH₵${cash} awarded\n📊 New rank: ${rank}`);
       return res.json({ success: true, message: `${points} pts + GH₵${cash} awarded`, rank });
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }
@@ -93,6 +111,9 @@ module.exports = async (req, res) => {
     try {
       const { id } = req.body;
       await pool.query(`UPDATE arena_ideas SET status = 'rejected', reviewed_at = NOW(), reviewed_by = $1 WHERE id = $2`, [admin.username, id]);
+      // Notify about rejection
+      await sendTelegramNotification(process.env.TELEGRAM_BOT_TOKEN, process.env.TELEGRAM_CHAT_ID, 
+        `❌ <b>Idea Rejected</b>\n\nAn idea has been rejected during review.`);
       return res.json({ success: true, message: 'Idea rejected' });
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }
@@ -122,6 +143,9 @@ module.exports = async (req, res) => {
       const p = pr.rows[0];
       await pool.query('UPDATE arena_users SET lifetime_cashout = lifetime_cashout + $1 WHERE id = $2', [p.amount, p.user_id]);
       await pool.query("UPDATE arena_transactions SET status = 'paid' WHERE user_id = $1 AND type = 'cashout' AND status = 'pending'", [p.user_id]);
+      // Notify about payout
+      await sendTelegramNotification(process.env.TELEGRAM_BOT_TOKEN, process.env.TELEGRAM_CHAT_ID, 
+        `💸 <b>Payout Marked as Paid</b>\n\n💰 GH₵${p.amount} to ${p.momo_number}`);
       return res.json({ success: true, message: `GH₵${p.amount} paid to ${p.momo_number}` });
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }

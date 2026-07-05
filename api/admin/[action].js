@@ -196,6 +196,201 @@ module.exports = async (req, res) => {
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
   
+  // === FULL ADMIN POWERS ===
+
+  // Get all ideas (with optional status filter)
+  if (action === 'all-ideas') {
+    try {
+      const { status, userId } = req.query;
+      let query = 'SELECT i.*, u.name as user_name, u.whatsapp as user_whatsapp FROM arena_ideas i JOIN arena_users u ON i.user_id = u.id';
+      const conditions = [];
+      const params = [];
+      let pIdx = 1;
+      if (status && status !== 'all') { conditions.push(`i.status = $${pIdx++}`); params.push(status); }
+      if (userId) { conditions.push(`i.user_id = $${pIdx++}`); params.push(userId); }
+      if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
+      query += ' ORDER BY i.submitted_at DESC LIMIT 200';
+      const result = await pool.query(query, params);
+      return res.json(result.rows.map(r => ({ id: r.id, userId: r.user_id, userName: r.user_name, userWhatsapp: r.user_whatsapp, category: r.category, problem: r.problem, solution: r.solution, revenue: r.revenue, cost: r.cost, aiScore: r.ai_score, aiDetection: r.ai_detection, status: r.status, pointsAwarded: r.points_awarded, cashAwarded: r.cash_awarded, submittedAt: r.submitted_at, reviewedAt: r.reviewed_at })));
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  // Get user details with all their ideas and transactions
+  if (action === 'user-details') {
+    try {
+      const { userId } = req.query;
+      const [userRes, ideasRes, txRes, payoutsRes] = await Promise.all([
+        pool.query('SELECT * FROM arena_users WHERE id = $1', [userId]),
+        pool.query('SELECT * FROM arena_ideas WHERE user_id = $1 ORDER BY submitted_at DESC', [userId]),
+        pool.query('SELECT * FROM arena_transactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50', [userId]),
+        pool.query('SELECT * FROM arena_payouts WHERE user_id = $1 ORDER BY requested_at DESC', [userId]),
+      ]);
+      if (userRes.rows.length === 0) return res.status(404).json({ error: 'User not found' });
+      const u = userRes.rows[0];
+      return res.json({
+        id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank,
+        points: u.points, cashBalance: parseFloat(u.cash_balance), lifetimeEarned: parseFloat(u.lifetime_earned),
+        lifetimeCashout: parseFloat(u.lifetime_cashout || 0), status: u.status, offenses: u.offenses,
+        suspendedUntil: u.suspended_until, ipAddress: u.ip_address, deviceInfo: u.device_info,
+        joined: u.created_at, ideas: ideasRes.rows, transactions: txRes.rows, payouts: payoutsRes.rows,
+      });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  // Delete a specific idea (optionally reverse rewards)
+  if (action === 'delete-idea' && method === 'POST') {
+    try {
+      const { ideaId, reverseRewards } = req.body;
+      const idea = await pool.query('SELECT * FROM arena_ideas WHERE id = $1', [ideaId]);
+      if (idea.rows.length === 0) return res.status(404).json({ error: 'Idea not found' });
+      const ideaData = idea.rows[0];
+      
+      // If reversing rewards and idea was approved
+      if (reverseRewards && ideaData.status === 'approved' && (ideaData.points_awarded > 0 || ideaData.cash_awarded > 0)) {
+        await pool.query('UPDATE arena_users SET points = GREATEST(points - $1, 0), cash_balance = GREATEST(cash_balance - $2, 0), xp = GREATEST(xp - $1, 0) WHERE id = $3', [ideaData.points_awarded, ideaData.cash_awarded, ideaData.user_id]);
+        await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,$5,$6)', [ideaData.user_id, 'adjustment', 'Idea deleted - rewards reversed', -parseFloat(ideaData.cash_awarded), -ideaData.points_awarded, 'paid']);
+        // Recalculate rank
+        const xpR = await pool.query('SELECT xp FROM arena_users WHERE id = $1', [ideaData.user_id]);
+        const xp = xpR.rows[0]?.xp || 0;
+        let rank = 'Bronze';
+        if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
+        await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, ideaData.user_id]);
+      }
+      
+      await pool.query('DELETE FROM arena_ideas WHERE id = $1', [ideaId]);
+      return res.json({ success: true, message: 'Idea deleted' + (reverseRewards ? ' + rewards reversed' : '') });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  // Edit user details
+  if (action === 'edit-user' && method === 'POST') {
+    try {
+      const { userId, name, whatsapp, momo, rank, points, cashBalance, status } = req.body;
+      const updates = [];
+      const params = [];
+      let pIdx = 1;
+      
+      if (name !== undefined) { updates.push(`name = $${pIdx++}`); params.push(name); }
+      if (whatsapp !== undefined) { updates.push(`whatsapp = $${pIdx++}`); params.push(whatsapp); }
+      if (momo !== undefined) { updates.push(`momo = $${pIdx++}`); params.push(momo); }
+      if (rank !== undefined) { updates.push(`rank = $${pIdx++}`); params.push(rank); }
+      if (points !== undefined) { updates.push(`points = $${pIdx++}`); params.push(parseInt(points)); }
+      if (cashBalance !== undefined) { updates.push(`cash_balance = $${pIdx++}`); params.push(parseFloat(cashBalance)); }
+      if (status !== undefined) { updates.push(`status = $${pIdx++}`); params.push(status); }
+      
+      if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
+      
+      params.push(userId);
+      const result = await pool.query(`UPDATE arena_users SET ${updates.join(', ')} WHERE id = $${pIdx} RETURNING *`, params);
+      if (result.rows.length === 0) return res.status(404).json({ error: 'User not found' });
+      const u = result.rows[0];
+      return res.json({ success: true, message: 'User updated', user: { id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, points: u.points, cashBalance: parseFloat(u.cash_balance), status: u.status } });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  // Adjust user balance (add or remove points/cash)
+  if (action === 'adjust-balance' && method === 'POST') {
+    try {
+      const { userId, pointsDelta, cashDelta, description } = req.body;
+      if (pointsDelta) await pool.query('UPDATE arena_users SET points = GREATEST(points + $1, 0), xp = GREATEST(xp + $1, 0) WHERE id = $2', [parseInt(pointsDelta), userId]);
+      if (cashDelta) {
+        await pool.query('UPDATE arena_users SET cash_balance = GREATEST(cash_balance + $1, 0) WHERE id = $2', [parseFloat(cashDelta), userId]);
+        if (parseFloat(cashDelta) > 0) {
+          await pool.query('UPDATE arena_users SET lifetime_earned = lifetime_earned + $1 WHERE id = $2', [parseFloat(cashDelta), userId]);
+        }
+      }
+      await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,$5,$6)', [userId, 'adjustment', description || 'Admin adjustment', parseFloat(cashDelta) || 0, parseInt(pointsDelta) || 0, 'paid']);
+      // Recalculate rank
+      const xpR = await pool.query('SELECT xp FROM arena_users WHERE id = $1', [userId]);
+      const xp = xpR.rows[0]?.xp || 0;
+      let rank = 'Bronze';
+      if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
+      await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
+      return res.json({ success: true, message: `Adjusted: ${pointsDelta || 0} pts, GH₵${cashDelta || 0}`, rank });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  // Reset user password
+  if (action === 'reset-password' && method === 'POST') {
+    try {
+      const { userId, newPassword } = req.body;
+      if (!newPassword || newPassword.length < 6) return res.status(400).json({ error: 'Password must be at least 6 chars' });
+      const bcrypt = require('bcryptjs');
+      const hash = bcrypt.hashSync(newPassword, 10);
+      await pool.query('UPDATE arena_users SET password_hash = $1 WHERE id = $2', [hash, userId]);
+      return res.json({ success: true, message: 'Password reset successfully' });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  // Permanently ban a user
+  if (action === 'ban-user' && method === 'POST') {
+    try {
+      const { userId, reason } = req.body;
+      await pool.query("UPDATE arena_users SET status = 'banned', suspended_until = NULL WHERE id = $1", [userId]);
+      await pool.query("UPDATE arena_ideas SET status = 'rejected' WHERE user_id = $1 AND status = 'pending'", [userId]);
+      return res.json({ success: true, message: 'User permanently banned' });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  // Delete a payout record
+  if (action === 'delete-payout' && method === 'POST') {
+    try {
+      const { payoutId } = req.body;
+      const pr = await pool.query('SELECT * FROM arena_payouts WHERE id = $1', [payoutId]);
+      if (pr.rows.length === 0) return res.status(404).json({ error: 'Payout not found' });
+      const payout = pr.rows[0];
+      // If payout was paid, refund the cashout amount to user balance
+      if (payout.status === 'paid') {
+        await pool.query('UPDATE arena_users SET cash_balance = cash_balance + $1, lifetime_cashout = GREATEST(lifetime_cashout - $1, 0) WHERE id = $2', [payout.amount, payout.user_id]);
+      }
+      await pool.query('DELETE FROM arena_payouts WHERE id = $1', [payoutId]);
+      return res.json({ success: true, message: 'Payout deleted' + (payout.status === 'paid' ? ' + balance refunded' : '') });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  // Manually create a payout for a user
+  if (action === 'create-payout' && method === 'POST') {
+    try {
+      const { userId, amount, momoNumber, network, status } = req.body;
+      const userR = await pool.query('SELECT * FROM arena_users WHERE id = $1', [userId]);
+      if (userR.rows.length === 0) return res.status(404).json({ error: 'User not found' });
+      const user = userR.rows[0];
+      const momo = momoNumber || user.momo;
+      const net = network || 'MTN';
+      const st = status || 'pending';
+      const payout = await pool.query('INSERT INTO arena_payouts (user_id, amount, momo_number, network, status, paid_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [userId, parseFloat(amount), momo, net, st, st === 'paid' ? new Date() : null]);
+      if (st === 'paid') {
+        await pool.query('UPDATE arena_users SET lifetime_cashout = lifetime_cashout + $1 WHERE id = $2', [parseFloat(amount), userId]);
+      }
+      await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)', [userId, 'cashout', `Manual payout to ${momo}`, -parseFloat(amount), st]);
+      return res.json({ success: true, message: `Payout created: GH₵${amount} to ${momo}`, payoutId: payout.rows[0].id });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  // Search users by name, phone, or status
+  if (action === 'search') {
+    try {
+      const { q } = req.query;
+      if (!q) return res.json([]);
+      const result = await pool.query('SELECT id, name, whatsapp, momo, rank, points, cash_balance, status FROM arena_users WHERE name ILIKE $1 OR whatsapp ILIKE $1 OR momo ILIKE $1 OR status ILIKE $1 OR rank ILIKE $1 ORDER BY created_at DESC LIMIT 50', [`%${q}%`]);
+      return res.json(result.rows.map(u => ({ id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, points: u.points, cashBalance: parseFloat(u.cash_balance), status: u.status })));
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  // Get all transactions (for admin audit log)
+  if (action === 'transactions') {
+    try {
+      const { userId, limit } = req.query;
+      let query = 'SELECT t.*, u.name as user_name FROM arena_transactions t JOIN arena_users u ON t.user_id = u.id';
+      const params = [];
+      if (userId) { query += ' WHERE t.user_id = $1'; params.push(userId); }
+      query += ' ORDER BY t.created_at DESC LIMIT $' + (params.length + 1);
+      params.push(parseInt(limit) || 100);
+      const result = await pool.query(query, params);
+      return res.json(result.rows.map(t => ({ id: t.id, userId: t.user_id, userName: t.user_name, type: t.type, description: t.description, amount: parseFloat(t.amount), points: t.points, status: t.status, createdAt: t.created_at })));
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
   if (action === 'delete-user' && method === 'POST') {
     try {
       const { userId } = req.body;

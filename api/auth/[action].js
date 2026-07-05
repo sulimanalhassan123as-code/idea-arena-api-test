@@ -11,6 +11,11 @@ module.exports = async (req, res) => {
   if (action === 'signup' && req.method === 'POST') {
     try {
       const { name, whatsapp, momo, password } = req.body;
+      // Bot protection
+      const clientIp = getClientIp(req);
+      if (isBotRequest(req)) return res.status(403).json({ error: 'Access denied' });
+      const signupLimit = checkSignupRateLimit(clientIp);
+      if (!signupLimit.allowed) return res.status(429).json({ error: 'Too many signups from this device. Try again later.' });
       if (!name || !whatsapp || !momo || !password) return res.status(400).json({ error: 'All fields required' });
       if (password.length < 6) return res.status(400).json({ error: 'Password too short (min 6 chars)' });
       if (name.length > 50) return res.status(400).json({ error: 'Name too long' });
@@ -47,6 +52,8 @@ module.exports = async (req, res) => {
     try {
       const { identifier, whatsapp, password } = req.body;
       const phone = identifier || whatsapp;
+      // Bot protection on login too
+      if (isBotRequest(req)) return res.status(403).json({ error: 'Access denied' });
       if (!phone || !password) return res.status(400).json({ error: 'Phone and password required' });
       
       const pool = getPool();

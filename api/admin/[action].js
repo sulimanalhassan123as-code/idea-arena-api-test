@@ -155,7 +155,7 @@ module.exports = async (req, res) => {
           const ideaRes = await pool.query(
             'INSERT INTO arena_ideas (user_id, category, problem, solution, revenue, cost, ai_score, ai_detection, detection_confidence, originality, clarity, feasibility, income_potential, status, points_awarded, cash_awarded, reviewed_at, reviewed_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NOW(),$17) RETURNING id',
             [userId, u.idea.category, u.idea.problem, u.idea.solution, u.idea.revenue, u.idea.cost,
-             parseInt(u.idea.score || 75), false, 0.3, parseInt(u.idea.originality || 15), parseInt(u.idea.clarity || 15), parseInt(u.idea.feasibility || 15), parseInt(u.idea.income || 15),
+             parseInt(u.idea.score || 75), false, 0, parseInt(u.idea.originality || 15), parseInt(u.idea.clarity || 15), parseInt(u.idea.feasibility || 15), parseInt(u.idea.income || 15),
              u.idea.status || 'approved', u.idea.points || 0, u.idea.cash || 0, 'admin']
           );
           

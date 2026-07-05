@@ -212,7 +212,7 @@ module.exports = async (req, res) => {
       query += ' ORDER BY i.submitted_at DESC LIMIT 200';
       const result = await pool.query(query, params);
       return res.json(result.rows.map(r => ({ id: r.id, userId: r.user_id, userName: r.user_name, userWhatsapp: r.user_whatsapp, category: r.category, problem: r.problem, solution: r.solution, revenue: r.revenue, cost: r.cost, aiScore: r.ai_score, aiDetection: r.ai_detection, status: r.status, pointsAwarded: r.points_awarded, cashAwarded: r.cash_awarded, submittedAt: r.submitted_at, reviewedAt: r.reviewed_at })));
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   // Get user details with all their ideas and transactions
@@ -234,7 +234,7 @@ module.exports = async (req, res) => {
         suspendedUntil: u.suspended_until, ipAddress: u.ip_address, deviceInfo: u.device_info,
         joined: u.created_at, ideas: ideasRes.rows, transactions: txRes.rows, payouts: payoutsRes.rows,
       });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   // Delete a specific idea (optionally reverse rewards)
@@ -259,7 +259,7 @@ module.exports = async (req, res) => {
       
       await pool.query('DELETE FROM arena_ideas WHERE id = $1', [ideaId]);
       return res.json({ success: true, message: 'Idea deleted' + (reverseRewards ? ' + rewards reversed' : '') });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   // Edit user details
@@ -285,7 +285,7 @@ module.exports = async (req, res) => {
       if (result.rows.length === 0) return res.status(404).json({ error: 'User not found' });
       const u = result.rows[0];
       return res.json({ success: true, message: 'User updated', user: { id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, points: u.points, cashBalance: parseFloat(u.cash_balance), status: u.status } });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   // Adjust user balance (add or remove points/cash)
@@ -307,7 +307,7 @@ module.exports = async (req, res) => {
       if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
       await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
       return res.json({ success: true, message: `Adjusted: ${pointsDelta || 0} pts, GH₵${cashDelta || 0}`, rank });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   // Reset user password
@@ -319,7 +319,7 @@ module.exports = async (req, res) => {
       const hash = bcrypt.hashSync(newPassword, 10);
       await pool.query('UPDATE arena_users SET password_hash = $1 WHERE id = $2', [hash, userId]);
       return res.json({ success: true, message: 'Password reset successfully' });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   // Permanently ban a user
@@ -329,7 +329,7 @@ module.exports = async (req, res) => {
       await pool.query("UPDATE arena_users SET status = 'banned', suspended_until = NULL WHERE id = $1", [userId]);
       await pool.query("UPDATE arena_ideas SET status = 'rejected' WHERE user_id = $1 AND status = 'pending'", [userId]);
       return res.json({ success: true, message: 'User permanently banned' });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   // Delete a payout record
@@ -345,7 +345,7 @@ module.exports = async (req, res) => {
       }
       await pool.query('DELETE FROM arena_payouts WHERE id = $1', [payoutId]);
       return res.json({ success: true, message: 'Payout deleted' + (payout.status === 'paid' ? ' + balance refunded' : '') });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   // Manually create a payout for a user
@@ -364,7 +364,7 @@ module.exports = async (req, res) => {
       }
       await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)', [userId, 'cashout', `Manual payout to ${momo}`, -parseFloat(amount), st]);
       return res.json({ success: true, message: `Payout created: GH₵${amount} to ${momo}`, payoutId: payout.rows[0].id });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   // Search users by name, phone, or status
@@ -374,7 +374,7 @@ module.exports = async (req, res) => {
       if (!q) return res.json([]);
       const result = await pool.query('SELECT id, name, whatsapp, momo, rank, points, cash_balance, status FROM arena_users WHERE name ILIKE $1 OR whatsapp ILIKE $1 OR momo ILIKE $1 OR status ILIKE $1 OR rank ILIKE $1 ORDER BY created_at DESC LIMIT 50', [`%${q}%`]);
       return res.json(result.rows.map(u => ({ id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, points: u.points, cashBalance: parseFloat(u.cash_balance), status: u.status })));
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   // Get all transactions (for admin audit log)
@@ -388,7 +388,7 @@ module.exports = async (req, res) => {
       params.push(parseInt(limit) || 100);
       const result = await pool.query(query, params);
       return res.json(result.rows.map(t => ({ id: t.id, userId: t.user_id, userName: t.user_name, type: t.type, description: t.description, amount: parseFloat(t.amount), points: t.points, status: t.status, createdAt: t.created_at })));
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
 
   if (action === 'delete-user' && method === 'POST') {
@@ -400,7 +400,7 @@ module.exports = async (req, res) => {
       await pool.query('DELETE FROM arena_payouts WHERE user_id = $1', [userId]);
       await pool.query('DELETE FROM arena_users WHERE id = $1', [userId]);
       return res.json({ success: true, message: 'User deleted' });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+      return res.status(500).json({ error: 'Debug: ' + (err.message || 'Server error') });
   }
   
   res.status(404).json({ error: 'Unknown admin endpoint' });

@@ -126,6 +126,76 @@ module.exports = async (req, res) => {
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }
   
+  if (action === 'seed' && method === 'POST') {
+    try {
+      const { users } = req.body;
+      const results = [];
+      const bcrypt = require('bcryptjs');
+      
+      for (const u of users) {
+        // Check if user exists
+        const existing = await pool.query('SELECT id FROM arena_users WHERE whatsapp = $1', [u.whatsapp]);
+        let userId;
+        
+        if (existing.rows.length > 0) {
+          userId = existing.rows[0].id;
+        } else {
+          // Create user
+          const hash = bcrypt.hashSync(u.password || 'Arena2026!', 10);
+          const fpHash = require('crypto').createHash('md5').update(u.whatsapp + '_seed').digest('hex');
+          const newUser = await pool.query(
+            'INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
+            [u.name, u.whatsapp, u.momo || u.whatsapp, hash, fpHash, JSON.stringify({seed: true}), '127.0.0.1']
+          );
+          userId = newUser.rows[0].id;
+        }
+        
+        // Create idea if provided
+        if (u.idea) {
+          const ideaRes = await pool.query(
+            'INSERT INTO arena_ideas (user_id, category, problem, solution, revenue, cost, ai_score, ai_detection, detection_confidence, originality, clarity, feasibility, income_potential, status, points_awarded, cash_awarded, reviewed_at, reviewed_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NOW(),$17) RETURNING id',
+            [userId, u.idea.category, u.idea.problem, u.idea.solution, u.idea.revenue, u.idea.cost,
+             u.idea.score || 75, false, 0.3, u.idea.originality || 15, u.idea.clarity || 15, u.idea.feasibility || 15, u.idea.income || 15,
+             u.idea.status || 'approved', u.idea.points || 0, u.idea.cash || 0, 'admin']
+          );
+          
+          if ((u.idea.status || 'approved') === 'approved' && (u.idea.points || 0) > 0) {
+            await pool.query('UPDATE arena_users SET points = points + $1, cash_balance = cash_balance + $2, lifetime_earned = lifetime_earned + $2, xp = xp + $1 WHERE id = $3', [u.idea.points, u.idea.cash, userId]);
+            await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,$5,$6)', [userId, 'earn', 'Idea approved', u.idea.cash, u.idea.points, 'paid']);
+            
+            // Update rank
+            const xpR = await pool.query('SELECT xp FROM arena_users WHERE id = $1', [userId]);
+            const xp = xpR.rows[0]?.xp || 0;
+            let rank = 'Bronze';
+            if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
+            await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
+          }
+        }
+        
+        // Create withdrawal if requested
+        if (u.withdraw && u.withdraw > 0) {
+          const balR = await pool.query('SELECT cash_balance, momo FROM arena_users WHERE id = $1', [userId]);
+          const bal = parseFloat(balR.rows[0].cash_balance);
+          if (bal >= u.withdraw) {
+            const momo = balR.rows[0].momo;
+            const momoStr = momo.replace(/\s/g, '');
+            let network = 'MTN';
+            if (momoStr.startsWith('026') || momoStr.startsWith('056') || momoStr.startsWith('027') || momoStr.startsWith('057')) network = 'AirtelTigo';
+            else if (momoStr.startsWith('025') || momoStr.startsWith('059')) network = 'Telecel';
+            
+            const payout = await pool.query('INSERT INTO arena_payouts (user_id, amount, momo_number, network, status, paid_at) VALUES ($1,$2,$3,$4,$5,NOW()) RETURNING id', [userId, u.withdraw, momo, network, 'paid']);
+            await pool.query('UPDATE arena_users SET cash_balance = cash_balance - $1, lifetime_cashout = lifetime_cashout + $1 WHERE id = $2', [u.withdraw, userId]);
+            await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)', [userId, 'cashout', 'Withdrawal to ' + momo, -u.withdraw, 'paid']);
+          }
+        }
+        
+        results.push({ name: u.name, userId });
+      }
+      
+      return res.json({ success: true, created: results.length, results });
+    } catch (err) { return res.status(500).json({ error: err.message }); }
+  }
+  
   if (action === 'delete-user' && method === 'POST') {
     try {
       const { userId } = req.body;

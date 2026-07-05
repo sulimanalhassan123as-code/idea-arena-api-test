@@ -3,6 +3,7 @@ const { getAuthUser } = require('../_lib/auth');
 const { detectAndScore } = require('../_lib/ai');
 const { applyCors } = require('../_lib/cors');
 const { sanitizeInput } = require('../_lib/security');
+const { isBotRequest, checkSubmitRateLimit, getClientIp } = require('../_lib/botprotection');
 
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
@@ -19,6 +20,12 @@ module.exports = async (req, res) => {
   if (action === 'submit' && req.method === 'POST') {
     const authUser = getAuthUser(req);
     if (!authUser) return res.status(401).json({ error: 'Not authenticated' });
+    
+    // Bot protection
+    const clientIp = getClientIp(req);
+    if (isBotRequest(req)) return res.status(403).json({ error: 'Access denied' });
+    const submitLimit = checkSubmitRateLimit(clientIp);
+    if (!submitLimit.allowed) return res.status(429).json({ error: 'Too many submissions from this device. Try again later.' });
     
     try {
       const { category, problem, solution, revenue, cost } = req.body;

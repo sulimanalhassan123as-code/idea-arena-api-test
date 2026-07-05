@@ -2,6 +2,7 @@ const { getPool } = require('../_lib/db');
 const { signToken, hashPassword, comparePassword, getAuthUser, extractFingerprint } = require('../_lib/auth');
 const { applyCors } = require('../_lib/cors');
 const { checkLoginRateLimit, sanitizeInput } = require('../_lib/security');
+const { isBotRequest, checkSignupRateLimit, getClientIp } = require('../_lib/botprotection');
 
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;

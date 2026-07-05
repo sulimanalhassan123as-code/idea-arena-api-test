@@ -27,7 +27,12 @@ function checkLoginRateLimit(ip) {
 
 function sanitizeInput(str, maxLength = 500) {
   if (typeof str !== 'string') return '';
-  return str.slice(0, maxLength).replace(/[<>]/g, '');
+  // Strip HTML tags, script tags, and dangerous characters
+  return str.slice(0, maxLength)
+    .replace(/[<>]/g, '')           // HTML tags
+    .replace(/javascript:/gi, '')   // JS protocol
+    .replace(/on\w+=/gi, '')       // Event handlers
+    .replace(/<script/gi, '');      // Script tags (case-insensitive)
 }
 
 module.exports = { checkLoginRateLimit, sanitizeInput };

@@ -80,22 +80,33 @@ module.exports = async (req, res) => {
       );
       await pool.query('UPDATE arena_users SET submissions_today = submissions_today + 1, last_submission_date = CURRENT_DATE WHERE id = $1', [authUser.id]);
       
-      // Send notification webhook to Base44 → Telegram
+      // Send direct Telegram notification (free, no credits)
       try {
         const userRow = await pool.query('SELECT name, whatsapp FROM arena_users WHERE id = $1', [authUser.id]);
-        fetch('https://superagent-3da07f65.base44.app/functions/notifyIdeaSubmission', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ideaId: result.rows[0].id,
-            userName: userRow.rows[0]?.name || 'Unknown',
-            userWhatsapp: userRow.rows[0]?.whatsapp || '',
-            category: sanitizeInput(category, 50),
-            score: detection.scores.overall_score,
-            status: result.rows[0].status,
-            isAi: detection.isAi
-          })
-        }).catch(() => {}); // non-blocking, don't fail submission if notification fails
+        const uName = userRow.rows[0]?.name || 'Unknown';
+        const uWhatsapp = userRow.rows[0]?.whatsapp || 'N/A';
+        const botToken = process.env.TELEGRAM_BOT_TOKEN;
+        const chatId = process.env.TELEGRAM_CHAT_ID;
+        if (botToken && chatId) {
+          const aiFlag = detection.isAi ? '⚠️ YES' : '✅ No';
+          const msgText = `📢 *New Idea Submission!*
+\n👤 Name: ${uName.replace(/[*_\[\]()~`>#+=|{}.!-]/g, '\\$&')}
+\n📱 WhatsApp: ${uWhatsapp}
+\n📦 Category: ${sanitizeInput(category, 50)}
+\n⭐ Score: ${detection.scores.overall_score}/100
+\n🤖 AI Flagged: ${aiFlag}
+\n📋 Status: ${result.rows[0].status}
+\n\nReview at ideaarena.vercel.app → type 'arena' for admin panel`;
+          fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text: msgText,
+              parse_mode: 'MarkdownV2'
+            })
+          }).catch(() => {});
+        }
       } catch (e) { /* notification error — don't block submission */ }
       
       res.json({ id: result.rows[0].id, status: result.rows[0].status, isAi: detection.isAi, confidence: detection.confidence, reasons: detection.reasons, scores: detection.scores, suspended });

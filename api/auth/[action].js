@@ -40,7 +40,7 @@ module.exports = async (req, res) => {
         const botToken = process.env.TELEGRAM_BOT_TOKEN;
         const chatId = process.env.TELEGRAM_CHAT_ID;
         if (botToken && chatId) {
-          const safeName = (u.name || 'Unknown').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const safeName = (u.name || 'Unknown').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
           const msgText = `🎉 <b>New User Registration!</b>\n\n👤 Name: ${safeName}\n📱 WhatsApp: ${u.whatsapp}\n💰 MoMo: ${u.momo}\n📊 Rank: ${u.rank}\n\nTotal users are growing! 📈`;
           const tgResp = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
             method: 'POST',

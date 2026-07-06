@@ -95,24 +95,30 @@ module.exports = async (req, res) => {
         const botToken = process.env.TELEGRAM_BOT_TOKEN;
         const chatId = process.env.TELEGRAM_CHAT_ID;
         if (botToken && chatId) {
-          const aiFlag = detection.isAi ? '⚠️ YES' : '✅ No';
-          const msgText = `📢 *New Idea Submission!*
-\n👤 Name: ${uName.replace(/[*_\[\]()~`>#+=|{}.!-]/g, '\\$&')}
-\n📱 WhatsApp: ${uWhatsapp}
-\n📦 Category: ${sanitizeInput(category, 50)}
-\n⭐ Score: ${detection.scores.overall_score}/100
-\n🤖 AI Flagged: ${aiFlag}
-\n📋 Status: ${result.rows[0].status}
-\n\nReview at ideaarena.vercel.app → type 'arena' for admin panel`;
+          const aiFlag = detection.isAi ? 'YES' : 'No';
+          // Plain text — no parse_mode, so no MarkdownV2 escaping headaches / silent failures
+          const msgText = `New Idea Submission!
+Name: ${uName}
+WhatsApp: ${uWhatsapp}
+Category: ${sanitizeInput(category, 50)}
+Score: ${detection.scores.overall_score}/100
+AI Flagged: ${aiFlag}
+Status: ${result.rows[0].status}
+
+Review at ideaarena.vercel.app -> type 'arena' for admin panel`;
           fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               chat_id: chatId,
-              text: msgText,
-              parse_mode: 'MarkdownV2'
+              text: msgText
             })
-          }).catch(() => {});
+          }).then(async (r) => {
+            if (!r.ok) {
+              const errBody = await r.text().catch(() => '');
+              console.error('Telegram notify failed:', r.status, errBody);
+            }
+          }).catch((e) => console.error('Telegram notify error:', e.message));
         }
       } catch (e) { /* notification error — don't block submission */ }
       

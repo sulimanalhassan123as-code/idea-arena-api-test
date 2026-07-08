@@ -36,6 +36,31 @@ module.exports = async (req, res) => {
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }
   
+  // One-time bootstrap: set/reset the admin password directly, gated by a setup secret
+  // (not a normal admin JWT) since this may be used before any admin session exists.
+  if (action === 'bootstrap-set-password' && method === 'POST') {
+    const setupSecret = process.env.ADMIN_SETUP_SECRET;
+    if (!setupSecret || req.headers['x-setup-secret'] !== setupSecret) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    try {
+      const pool = getPool();
+      const bcrypt = require('bcryptjs');
+      const { password } = req.body;
+      if (!password || password.length < 6) return res.status(400).json({ error: 'Password too short' });
+      const hash = bcrypt.hashSync(password, 10);
+      const existing = await pool.query('SELECT id, username FROM arena_admins ORDER BY id ASC LIMIT 1');
+      if (existing.rows.length > 0) {
+        await pool.query('UPDATE arena_admins SET password_hash = $1 WHERE id = $2', [hash, existing.rows[0].id]);
+        return res.json({ success: true, username: existing.rows[0].username, action: 'updated' });
+      } else {
+        const username = (req.body.username || 'admin').trim();
+        await pool.query('INSERT INTO arena_admins (username, password_hash) VALUES ($1,$2)', [username, hash]);
+        return res.json({ success: true, username, action: 'created' });
+      }
+    } catch (err) { return res.status(500).json({ error: err.message }); }
+  }
+
   // All other admin endpoints require admin auth
   const admin = getAuthUser(req);
   if (!admin || admin.role !== 'admin') return res.status(403).json({ error: 'Admin access required' });

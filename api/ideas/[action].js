@@ -121,6 +121,32 @@ Review at ideaarena.vercel.app -> type 'arena' for admin panel`;
           }).catch((e) => console.error('Telegram notify error:', e.message));
         }
       } catch (e) { /* notification error — don't block submission */ }
+
+      // Encouraging WhatsApp nudge for non-tech categories — they're still welcome,
+      // just a heads-up that Technology & Software ideas tend to score/earn more.
+      try {
+        const cat = sanitizeInput(category, 50);
+        if (cat !== 'Technology & Software') {
+          const userRow2 = await pool.query('SELECT name, whatsapp FROM arena_users WHERE id = $1', [authUser.id]);
+          const uName2 = userRow2.rows[0]?.name || 'there';
+          const uWhatsapp2 = userRow2.rows[0]?.whatsapp;
+          const bridgeUrl = process.env.WA_BRIDGE_URL;
+          const bridgeSecret = process.env.WA_BRIDGE_SECRET;
+          if (uWhatsapp2 && bridgeUrl && bridgeSecret) {
+            const firstName = uName2.split(' ')[0];
+            const dmText = `Hey ${firstName}! 🙌 Thanks for submitting your "${cat}" idea on Idea Arena — really appreciate you sharing it.
+
+Quick heads up so you can maximize your points: ideas in the *Technology & Software* category tend to score and earn higher on our arena right now, since that's our current focus area. Your idea is still valid and under review either way!
+
+If you've got a tech angle too, feel free to submit that one as well — more chances to climb the ranks 🚀`;
+            fetch(`${bridgeUrl}/dm/send`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-bridge-secret': bridgeSecret },
+              body: JSON.stringify({ number: uWhatsapp2, message: dmText })
+            }).catch((e) => console.error('WA encouragement DM error:', e.message));
+          }
+        }
+      } catch (e) { /* encouragement DM error — never block submission */ }
       
       res.json({ id: result.rows[0].id, status: result.rows[0].status, isAi: detection.isAi, confidence: detection.confidence, reasons: detection.reasons, scores: detection.scores, suspended });
     } catch (err) {

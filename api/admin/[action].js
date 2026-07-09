@@ -1,6 +1,7 @@
 const { getPool } = require('../_lib/db');
 const { signToken, comparePassword, getAuthUser } = require('../_lib/auth');
 const { applyCors } = require('../_lib/cors');
+const { ensureAdsTable } = require('../_lib/ads');
 
 
 // Send Telegram notification (must be awaited on serverless)
@@ -40,6 +41,7 @@ module.exports = async (req, res) => {
   const admin = getAuthUser(req);
   if (!admin || admin.role !== 'admin') return res.status(403).json({ error: 'Admin access required' });
   const pool = getPool();
+  await ensureAdsTable(pool).catch(() => {});
   
   if (action === 'stats') {
     try {
@@ -427,5 +429,50 @@ module.exports = async (req, res) => {
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
   
+  // Ads system
+  if (action === 'ads-list') {
+    try {
+      const result = await pool.query('SELECT * FROM arena_ads ORDER BY created_at DESC');
+      return res.json(result.rows.map(a => ({
+        id: a.id, sponsorName: a.sponsor_name, title: a.title, imageUrl: a.image_url,
+        targetUrl: a.target_url, placement: a.placement, active: a.active,
+        impressions: a.impressions, clicks: a.clicks, createdAt: a.created_at,
+      })));
+    } catch (err) { return res.status(500).json({ error: err.message }); }
+  }
+
+  if (action === 'ads-create' && method === 'POST') {
+    try {
+      const { sponsorName, title, imageUrl, targetUrl, placement, active } = req.body;
+      if (!sponsorName || !title || !imageUrl || !targetUrl) return res.status(400).json({ error: 'sponsorName, title, imageUrl and targetUrl are required' });
+      const result = await pool.query(
+        `INSERT INTO arena_ads (sponsor_name, title, image_url, target_url, placement, active)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [sponsorName, title, imageUrl, targetUrl, placement || 'dashboard', active !== false]
+      );
+      return res.json({ success: true, id: result.rows[0].id });
+    } catch (err) { return res.status(500).json({ error: err.message }); }
+  }
+
+  if (action === 'ads-update' && method === 'POST') {
+    try {
+      const { id, sponsorName, title, imageUrl, targetUrl, placement, active } = req.body;
+      if (!id) return res.status(400).json({ error: 'id required' });
+      await pool.query(
+        `UPDATE arena_ads SET sponsor_name = $1, title = $2, image_url = $3, target_url = $4, placement = $5, active = $6 WHERE id = $7`,
+        [sponsorName, title, imageUrl, targetUrl, placement, active, id]
+      );
+      return res.json({ success: true });
+    } catch (err) { return res.status(500).json({ error: err.message }); }
+  }
+
+  if (action === 'ads-delete' && method === 'POST') {
+    try {
+      const { id } = req.body;
+      await pool.query('DELETE FROM arena_ads WHERE id = $1', [id]);
+      return res.json({ success: true });
+    } catch (err) { return res.status(500).json({ error: err.message }); }
+  }
+
   res.status(404).json({ error: 'Unknown admin endpoint' });
 };

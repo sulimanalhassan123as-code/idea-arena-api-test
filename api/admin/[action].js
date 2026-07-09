@@ -97,14 +97,20 @@ module.exports = async (req, res) => {
       const userId = ideaResult.rows[0].user_id;
       await pool.query('UPDATE arena_users SET points = points + $1, cash_balance = cash_balance + $2, lifetime_earned = lifetime_earned + $2, xp = xp + $1 WHERE id = $3', [points, cash, userId]);
       await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,$5,$6)', [userId, 'earn', 'Idea approved', cash, points, 'paid']);
-      const xpR = await pool.query('SELECT xp FROM arena_users WHERE id = $1', [userId]);
+      const xpR = await pool.query('SELECT xp, cash_balance, name, momo FROM arena_users WHERE id = $1', [userId]);
       const xp = xpR.rows[0]?.xp || 0;
+      const newBalance = parseFloat(xpR.rows[0]?.cash_balance || 0);
+      const userName = (xpR.rows[0]?.name || 'Unknown').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const userMomo = xpR.rows[0]?.momo || '';
       let rank = 'Bronze';
       if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
       await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
-      // Notify user via Telegram about approval
-      await sendTelegramNotification(process.env.TELEGRAM_BOT_TOKEN, process.env.TELEGRAM_CHAT_ID, 
-        `✅ <b>Idea Approved!</b>\n\n👤 User idea approved\n⭐ ${points} pts + GH₵${cash} awarded\n📊 New rank: ${rank}`);
+      // Notify about approval
+      let approvalMsg = `✅ <b>Idea Approved!</b>\n\n👤 ${userName}\n⭐ ${points} pts + GH₵${cash} awarded\n📊 New rank: ${rank}`;
+      if (newBalance >= 20) {
+        approvalMsg += `\n\n💰 <b>Ready to withdraw!</b> Balance is now GH₵${newBalance.toFixed(2)} — ${userName} can request a MoMo payout to ${userMomo}.`;
+      }
+      await sendTelegramNotification(process.env.TELEGRAM_BOT_TOKEN, process.env.TELEGRAM_CHAT_ID, approvalMsg);
       return res.json({ success: true, message: `${points} pts + GH₵${cash} awarded`, rank });
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }

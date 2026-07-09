@@ -105,7 +105,7 @@ async function scoreIdea(problem, solution, revenue, cost) {
     const response = await getGroq().chat.completions.create({
       messages: [{
         role: 'user',
-        content: `Score this business idea for a Ghana-based platform (0-100 each):
+        content: `Score this business idea submitted by a young entrepreneur in Ghana (0-100 each):
 Originality, Clarity, Feasibility, Income Potential.
 
 PROBLEM: ${problem}
@@ -113,10 +113,16 @@ SOLUTION: ${solution}
 REVENUE: ${revenue}
 COST: ${cost}
 
-Respond JSON ONLY: {"originality":0-100,"clarity":0-100,"feasibility":0-100,"income_potential":0-100,"overall_score":0-100,"feedback":"brief"}`
+Write feedback like a warm, encouraging local mentor talking directly to the person who submitted this idea (use "you"/"your idea") — not like a formal exam grader. Rules for the feedback:
+- Start with something genuine you liked about it, even for weaker ideas — there's always something real to point to.
+- Give exactly ONE concrete, practical suggestion to make it stronger (specific to THEIR idea, not generic advice).
+- Keep it short: 1-2 sentences, plain conversational English, no jargon, no bullet points.
+- Never be sarcastic, condescending, or overly formal. Sound like someone rooting for them.
+
+Respond JSON ONLY: {"originality":0-100,"clarity":0-100,"feasibility":0-100,"income_potential":0-100,"overall_score":0-100,"feedback":"brief, warm, and specific to their idea"}`
       }],
       model: 'llama-3.3-70b-versatile',
-      temperature: 0.3,
+      temperature: 0.4,
       max_tokens: 300,
       response_format: { type: 'json_object' },
     });
@@ -124,7 +130,7 @@ Respond JSON ONLY: {"originality":0-100,"clarity":0-100,"feasibility":0-100,"inc
   } catch (e) {
     return {
       originality: 50, clarity: 55, feasibility: 50, income_potential: 45,
-      overall_score: 50, feedback: 'Fallback scoring',
+      overall_score: 50, feedback: "We couldn't fully score this one right now, but thanks for submitting — keep the ideas coming!",
     };
   }
 }

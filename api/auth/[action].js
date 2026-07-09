@@ -90,7 +90,22 @@ module.exports = async (req, res) => {
       
       const fp = extractFingerprint(req);
       await pool.query('UPDATE arena_users SET ip_address = $1, updated_at = NOW() WHERE id = $2', [fp.ip, user.id]);
-      
+
+      // Telegram login notification
+      try {
+        const botToken = process.env.TELEGRAM_BOT_TOKEN;
+        const chatId = process.env.TELEGRAM_CHAT_ID;
+        if (botToken && chatId) {
+          const safeName = (user.name || 'Unknown').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+          await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, parse_mode: 'HTML',
+              text: `🔐 <b>User Login</b>\n\n👤 ${safeName}\n📱 ${user.whatsapp}\n💰 Balance: GH₵${parseFloat(user.cash_balance).toFixed(2)}\n📊 Rank: ${user.rank}`
+            })
+          });
+        }
+      } catch (_) {}
+
       res.json({
         token: signToken({ id: user.id, name: user.name, role: 'user' }),
         user: { id: user.id, name: user.name, whatsapp: user.whatsapp, momo: user.momo, rank: user.rank, xp: user.xp, points: user.points, cashBalance: parseFloat(user.cash_balance), lifetimeEarned: parseFloat(user.lifetime_earned), lifetimeCashout: parseFloat(user.lifetime_cashout), status: user.status },

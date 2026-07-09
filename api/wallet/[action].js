@@ -41,6 +41,22 @@ module.exports = async (req, res) => {
       await pool.query('UPDATE arena_users SET cash_balance = 0 WHERE id = $1', [authUser.id]);
       await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)', [authUser.id, 'cashout', `Withdrawal to ${user.momo}`, -balance, 'pending']);
       
+      // Telegram withdrawal alert
+      try {
+        const botToken = process.env.TELEGRAM_BOT_TOKEN;
+        const chatId = process.env.TELEGRAM_CHAT_ID;
+        if (botToken && chatId) {
+          const uRes = await pool.query('SELECT name FROM arena_users WHERE id = $1', [authUser.id]);
+          const uName = (uRes.rows[0]?.name || 'Unknown').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+          await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, parse_mode: 'HTML',
+              text: `💸 <b>Withdrawal Request!</b>\n\n👤 ${uName}\n💰 Amount: <b>GH₵${balance.toFixed(2)}</b>\n📱 MoMo: ${user.momo} (${network})\n\n⚠️ Action needed — process payment in admin panel.`
+            })
+          });
+        }
+      } catch (_) {}
+
       return res.json({ id: payout.rows[0].id, amount: parseFloat(payout.rows[0].amount), requestedAt: payout.rows[0].requested_at, momo: user.momo, network, message: 'Withdrawal requested! Money within 24h.' });
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }

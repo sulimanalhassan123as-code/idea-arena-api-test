@@ -347,8 +347,12 @@ module.exports = async (req, res) => {
     try {
       const { userId } = req.body;
       if (!userId) return res.status(400).json({ error: 'userId required' });
-      // Wipe the hash and flag a forced reset so the user must choose a new password
-      await pool.query('UPDATE arena_users SET password_hash = NULL, must_reset_password = TRUE WHERE id = $1', [userId]);
+      // Replace hash with a cryptographically random unguessable value + flag reset
+      const crypto = require('crypto');
+      const bcrypt = require('bcryptjs');
+      const randomPw = crypto.randomBytes(32).toString('hex');
+      const randomHash = bcrypt.hashSync(randomPw, 10);
+      await pool.query('UPDATE arena_users SET password_hash = $1, must_reset_password = TRUE WHERE id = $2', [randomHash, userId]);
       return res.json({ success: true, message: 'Password cleared — user must set a new password on next login' });
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
@@ -483,5 +487,6 @@ module.exports = async (req, res) => {
 
   res.status(404).json({ error: 'Unknown admin endpoint' });
 };
+
 
 

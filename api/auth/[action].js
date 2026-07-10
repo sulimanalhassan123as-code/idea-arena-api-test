@@ -86,8 +86,10 @@ module.exports = async (req, res) => {
         await pool.query('UPDATE arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', user.id]);
         user.status = 'active';
       }
-      // v2: If admin triggered a forced reset, block login and tell frontend to go to set-new-password screen
-      if (user.must_reset_password) {
+      // v3: Force-check must_reset_password with an explicit query (SELECT * may not include new columns in cached plans)
+      const resetCheck = await pool.query('SELECT must_reset_password FROM arena_users WHERE id = $1', [user.id]);
+      const mustReset = resetCheck.rows[0]?.must_reset_password;
+      if (mustReset) {
         return res.status(403).json({ error: 'PASSWORD_RESET_REQUIRED', mustReset: true, userId: user.id });
       }
       if (!comparePassword(password, user.password_hash)) return res.status(401).json({ error: 'Wrong password' });

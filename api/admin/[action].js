@@ -354,6 +354,16 @@ module.exports = async (req, res) => {
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
 
+  // Remove user password completely (admin-set lock removal)
+  if (action === 'remove-password' && method === 'POST') {
+    try {
+      const { userId } = req.body;
+      if (!userId) return res.status(400).json({ error: 'userId required' });
+      await pool.query('UPDATE arena_users SET password_hash = NULL WHERE id = $1', [userId]);
+      return res.json({ success: true, message: 'Password removed — user can log in with any password now' });
+    } catch (err) { return res.status(500).json({ error: err.message }); }
+  }
+
   // Permanently ban a user
   if (action === 'ban-user' && method === 'POST') {
     try {
@@ -482,3 +492,4 @@ module.exports = async (req, res) => {
 
   res.status(404).json({ error: 'Unknown admin endpoint' });
 };
+

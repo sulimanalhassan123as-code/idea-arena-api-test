@@ -87,7 +87,7 @@ module.exports = async (req, res) => {
         user.status = 'active';
       }
       // If admin triggered a forced reset, block login and tell frontend to go to set-new-password screen
-      if (user.must_reset_password || user.password_hash === null) {
+      if (user.must_reset_password) {
         return res.status(403).json({ error: 'PASSWORD_RESET_REQUIRED', mustReset: true, userId: user.id });
       }
       if (!comparePassword(password, user.password_hash)) return res.status(401).json({ error: 'Wrong password' });
@@ -135,5 +135,6 @@ module.exports = async (req, res) => {
   
   res.status(404).json({ error: 'Unknown auth endpoint' });
 };
+
 
 

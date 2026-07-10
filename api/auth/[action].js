@@ -86,7 +86,7 @@ module.exports = async (req, res) => {
         await pool.query('UPDATE arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', user.id]);
         user.status = 'active';
       }
-      // If admin triggered a forced reset, block login and tell frontend to go to set-new-password screen
+      // v2: If admin triggered a forced reset, block login and tell frontend to go to set-new-password screen
       if (user.must_reset_password) {
         return res.status(403).json({ error: 'PASSWORD_RESET_REQUIRED', mustReset: true, userId: user.id });
       }

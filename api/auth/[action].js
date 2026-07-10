@@ -135,6 +135,22 @@ module.exports = async (req, res) => {
     return;
   }
   
+  // Set new password — only works when must_reset_password is TRUE
+  if (action === 'set-new-password' && req.method === 'POST') {
+    try {
+      const { userId, newPassword } = req.body;
+      if (!userId || !newPassword || newPassword.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
+      const bcrypt = require('bcryptjs');
+      const pool = getPool();
+      const check = await pool.query('SELECT id, must_reset_password FROM arena_users WHERE id = $1', [userId]);
+      if (check.rows.length === 0) return res.status(404).json({ error: 'User not found' });
+      if (!check.rows[0].must_reset_password) return res.status(403).json({ error: 'No password reset pending for this account' });
+      const hash = bcrypt.hashSync(newPassword, 10);
+      await pool.query('UPDATE arena_users SET password_hash = $1, must_reset_password = FALSE WHERE id = $2', [hash, userId]);
+      return res.json({ success: true, message: 'Password updated — you can now log in' });
+    } catch (err) { return res.status(500).json({ error: err.message }); }
+  }
+
   res.status(404).json({ error: 'Unknown auth endpoint' });
 };
 

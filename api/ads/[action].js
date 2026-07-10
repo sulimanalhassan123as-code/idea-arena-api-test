@@ -3,8 +3,20 @@ const { applyCors } = require('../_lib/cors');
 const { ensureAdsTable } = require('../_lib/ads');
 
 // Public ad-serving endpoint — no auth required.
-// GET  /api/ads/serve?placement=dashboard   -> { ad: {...} | null }
-// GET  /api/ads/click?id=123                -> 302 redirect to target_url (tracks the click)
+// GET  /api/ads/serve?placement=dashboard|leaderboard|landing|login|signup
+//      -> { ad: { id, title, description, imageUrl, sponsorName, targetUrl } | null }
+// GET  /api/ads/click?id=123   -> 302 redirect to target_url (tracks click)
+
+// Placement groups: landing/login/signup all map to "public" group
+const PLACEMENT_GROUPS = {
+  landing: ['landing', 'login', 'signup', 'public'],
+  login:   ['landing', 'login', 'signup', 'public'],
+  signup:  ['landing', 'login', 'signup', 'public'],
+  public:  ['landing', 'login', 'signup', 'public'],
+  dashboard: ['dashboard'],
+  leaderboard: ['leaderboard'],
+};
+
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
   const action = req.query.action;
@@ -17,11 +29,17 @@ module.exports = async (req, res) => {
   }
 
   if (action === 'serve') {
-    const placement = (req.query.placement || 'dashboard').toString();
+    const rawPlacement = (req.query.placement || 'dashboard').toString().toLowerCase();
+    // Match exact placement OR 'all' (show everywhere)
+    const group = PLACEMENT_GROUPS[rawPlacement] || [rawPlacement];
+    const placeholders = group.map((_, i) => `$${i + 1}`).join(', ');
     try {
       const result = await pool.query(
-        `SELECT * FROM arena_ads WHERE active = true AND placement = $1 ORDER BY random() LIMIT 1`,
-        [placement]
+        `SELECT * FROM arena_ads
+         WHERE active = true
+           AND (placement = ANY($${group.length + 1}::text[]) OR placement = 'all')
+         ORDER BY random() LIMIT 1`,
+        [...group, group]
       );
       if (result.rows.length === 0) return res.json({ ad: null });
       const ad = result.rows[0];
@@ -30,11 +48,14 @@ module.exports = async (req, res) => {
         ad: {
           id: ad.id,
           title: ad.title,
-          imageUrl: ad.image_url,
+          description: ad.description || null,
+          imageUrl: ad.image_url || null,
+          targetUrl: ad.target_url,
           sponsorName: ad.sponsor_name,
         },
       });
     } catch (err) {
+      console.error('serve error', err);
       return res.status(500).json({ error: 'Server error' });
     }
   }

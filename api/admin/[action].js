@@ -342,27 +342,18 @@ module.exports = async (req, res) => {
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
 
-  // Reset user password
+  // Reset user password — forces user to set a brand-new password on next login
   if (action === 'reset-password' && method === 'POST') {
-    try {
-      const { userId, newPassword } = req.body;
-      if (!newPassword || newPassword.length < 6) return res.status(400).json({ error: 'Password must be at least 6 chars' });
-      const bcrypt = require('bcryptjs');
-      const hash = bcrypt.hashSync(newPassword, 10);
-      await pool.query('UPDATE arena_users SET password_hash = $1 WHERE id = $2', [hash, userId]);
-      return res.json({ success: true, message: 'Password reset successfully' });
-    } catch (err) { return res.status(500).json({ error: err.message }); }
-  }
-
-  // Remove user password completely (admin-set lock removal)
-  if (action === 'remove-password' && method === 'POST') {
     try {
       const { userId } = req.body;
       if (!userId) return res.status(400).json({ error: 'userId required' });
-      await pool.query('UPDATE arena_users SET password_hash = NULL WHERE id = $1', [userId]);
-      return res.json({ success: true, message: 'Password removed — user can log in with any password now' });
+      // Wipe the hash and flag a forced reset so the user must choose a new password
+      await pool.query('UPDATE arena_users SET password_hash = NULL, must_reset_password = TRUE WHERE id = $1', [userId]);
+      return res.json({ success: true, message: 'Password cleared — user must set a new password on next login' });
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
+
+
 
   // Permanently ban a user
   if (action === 'ban-user' && method === 'POST') {
@@ -492,4 +483,5 @@ module.exports = async (req, res) => {
 
   res.status(404).json({ error: 'Unknown admin endpoint' });
 };
+
 

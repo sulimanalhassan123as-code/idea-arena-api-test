@@ -5,45 +5,51 @@ const { applyCors } = require('../_lib/cors');
 
 const VAULT_STATUSES = ['raw', 'reviewing', 'production', 'launched', 'archived'];
 
+// Use the same JWT-based admin check as all other admin endpoints
 function isAdmin(req) {
-  const token = req.headers['authorization']?.split(' ')[1];
-  return token === process.env.ADMIN_TOKEN || token === process.env.ADMIN_SECRET;
+  const user = getAuthUser(req);
+  return user && user.role === 'admin';
+}
+
+async function ensureVaultTable(pool) {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS idea_vault (
+      id                 SERIAL PRIMARY KEY,
+      idea_id            INT,
+      user_id            INT,
+      title              TEXT,
+      problem            TEXT,
+      solution           TEXT,
+      revenue            TEXT,
+      cost               TEXT,
+      category           TEXT,
+      ai_score           NUMERIC DEFAULT 0,
+      vault_status       TEXT DEFAULT 'raw',
+      owner_notes        TEXT DEFAULT '',
+      submitter_name     TEXT,
+      submitter_whatsapp TEXT,
+      added_at           TIMESTAMPTZ DEFAULT NOW(),
+      updated_at         TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_vault_status ON idea_vault(vault_status);
+    CREATE INDEX IF NOT EXISTS idx_vault_idea   ON idea_vault(idea_id);
+  `);
 }
 
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
+
+  // Gate ALL actions — check admin JWT first
+  if (!isAdmin(req)) return res.status(403).json({ error: 'Admin access required' });
+
   const action = req.query.action;
   const pool = getPool();
 
-  // ─── Ensure vault table exists ───────────────────────────────────────────
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS idea_vault (
-        id           SERIAL PRIMARY KEY,
-        idea_id      INT REFERENCES arena_ideas(id) ON DELETE SET NULL,
-        user_id      INT,
-        title        TEXT,
-        problem      TEXT,
-        solution     TEXT,
-        revenue      TEXT,
-        cost         TEXT,
-        category     TEXT,
-        ai_score     NUMERIC DEFAULT 0,
-        vault_status TEXT DEFAULT 'raw' CHECK (vault_status IN ('raw','reviewing','production','launched','archived')),
-        owner_notes  TEXT DEFAULT '',
-        submitter_name TEXT,
-        submitter_whatsapp TEXT,
-        added_at     TIMESTAMPTZ DEFAULT NOW(),
-        updated_at   TIMESTAMPTZ DEFAULT NOW()
-      );
-      CREATE INDEX IF NOT EXISTS idx_vault_status ON idea_vault(vault_status);
-      CREATE INDEX IF NOT EXISTS idx_vault_idea   ON idea_vault(idea_id);
-    `);
-  } catch (e) { /* table exists */ }
+  // Ensure table exists (safe — idempotent)
+  try { await ensureVaultTable(pool); } catch (_) {}
 
-  // ─── LIST — admin sees all, filtered by status ────────────────────────────
+  // ─── LIST ─────────────────────────────────────────────────────────────────
   if (action === 'list' && req.method === 'GET') {
-    if (!isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
     const status = req.query.status || null;
     try {
       const result = status
@@ -53,13 +59,11 @@ module.exports = async (req, res) => {
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
 
-  // ─── ADD — move an approved idea into the vault ───────────────────────────
+  // ─── ADD ──────────────────────────────────────────────────────────────────
   if (action === 'add' && req.method === 'POST') {
-    if (!isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
     const { idea_id, notes } = req.body;
     if (!idea_id) return res.status(400).json({ error: 'idea_id required' });
     try {
-      // Pull full idea data
       const ideaRes = await pool.query(
         `SELECT i.*, u.name AS submitter_name, u.whatsapp AS submitter_whatsapp
          FROM arena_ideas i LEFT JOIN arena_users u ON u.id = i.user_id
@@ -67,39 +71,40 @@ module.exports = async (req, res) => {
       if (ideaRes.rows.length === 0) return res.status(404).json({ error: 'Idea not found' });
       const idea = ideaRes.rows[0];
 
-      // Avoid duplicates
       const dup = await pool.query('SELECT id FROM idea_vault WHERE idea_id = $1', [idea_id]);
       if (dup.rows.length > 0) return res.status(409).json({ error: 'Already in vault' });
 
       const result = await pool.query(`
         INSERT INTO idea_vault (idea_id, user_id, title, problem, solution, revenue, cost, category, ai_score, vault_status, owner_notes, submitter_name, submitter_whatsapp)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'raw',$10,$11,$12)
-        RETURNING *`,
-        [idea.id, idea.user_id, idea.problem?.slice(0,80) || 'Untitled', idea.problem, idea.solution, idea.revenue, idea.cost, idea.category, idea.ai_score || 0, notes || '', idea.submitter_name, idea.submitter_whatsapp]);
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'raw',$10,$11,$12) RETURNING *`,
+        [idea.id, idea.user_id, idea.problem?.slice(0,80)||'Untitled', idea.problem, idea.solution,
+         idea.revenue, idea.cost, idea.category, idea.ai_score||0, notes||'',
+         idea.submitter_name, idea.submitter_whatsapp]);
       return res.status(201).json(result.rows[0]);
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
 
-  // ─── UPDATE STATUS / NOTES ────────────────────────────────────────────────
+  // ─── UPDATE ───────────────────────────────────────────────────────────────
   if (action === 'update' && req.method === 'POST') {
-    if (!isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
     const { id, vault_status, owner_notes } = req.body;
     if (!id) return res.status(400).json({ error: 'id required' });
     if (vault_status && !VAULT_STATUSES.includes(vault_status))
-      return res.status(400).json({ error: `Status must be one of: ${VAULT_STATUSES.join(', ')}` });
+      return res.status(400).json({ error: `Status must be: ${VAULT_STATUSES.join(', ')}` });
     try {
       const result = await pool.query(
-        `UPDATE idea_vault SET vault_status = COALESCE($1, vault_status), owner_notes = COALESCE($2, owner_notes), updated_at = NOW()
+        `UPDATE idea_vault SET
+           vault_status = COALESCE($1, vault_status),
+           owner_notes  = COALESCE($2, owner_notes),
+           updated_at   = NOW()
          WHERE id = $3 RETURNING *`,
-        [vault_status || null, owner_notes !== undefined ? owner_notes : null, id]);
+        [vault_status||null, owner_notes !== undefined ? owner_notes : null, id]);
       if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
       return res.json(result.rows[0]);
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
 
-  // ─── DELETE from vault ────────────────────────────────────────────────────
+  // ─── DELETE ───────────────────────────────────────────────────────────────
   if (action === 'delete' && req.method === 'POST') {
-    if (!isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
     const { id } = req.body;
     if (!id) return res.status(400).json({ error: 'id required' });
     try {
@@ -108,13 +113,10 @@ module.exports = async (req, res) => {
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
 
-  // ─── STATS — pipeline overview ────────────────────────────────────────────
+  // ─── STATS ────────────────────────────────────────────────────────────────
   if (action === 'stats' && req.method === 'GET') {
-    if (!isAdmin(req)) return res.status(403).json({ error: 'Admin only' });
     try {
-      const result = await pool.query(`
-        SELECT vault_status, COUNT(*) as count FROM idea_vault GROUP BY vault_status
-      `);
+      const result = await pool.query('SELECT vault_status, COUNT(*) as count FROM idea_vault GROUP BY vault_status');
       const stats = {};
       for (const s of VAULT_STATUSES) stats[s] = 0;
       for (const row of result.rows) stats[row.vault_status] = parseInt(row.count);

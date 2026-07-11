@@ -4,6 +4,8 @@ const { applyCors } = require('../_lib/cors');
 const { checkLoginRateLimit, sanitizeInput } = require('../_lib/security');
 const { isBotRequest, checkSignupRateLimit, getClientIp } = require('../_lib/botprotection');
 
+const WELCOME_BONUS = 5.00; // GH₵5 welcome bonus — locked until withdrawal conditions met
+
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
   const action = req.query.action || (req.url?.split('/').pop()?.split('?')[0]);
@@ -11,7 +13,6 @@ module.exports = async (req, res) => {
   if (action === 'signup' && req.method === 'POST') {
     try {
       const { name, whatsapp, momo, password } = req.body;
-      // Bot protection
       const clientIp = getClientIp(req);
       if (isBotRequest(req)) return res.status(403).json({ error: 'Access denied' });
       const signupLimit = checkSignupRateLimit(clientIp);
@@ -28,33 +29,39 @@ module.exports = async (req, res) => {
       const dup = await pool.query('SELECT id FROM arena_users WHERE fingerprint_hash = $1 OR whatsapp = $2 OR momo = $3', [fp.hash, whatsapp, momo]);
       if (dup.rows.length > 0) return res.status(409).json({ error: 'Account already exists. Please login.' });
       
+      // Create user with GH₵5 welcome bonus pre-loaded
       const result = await pool.query(
-        `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
-        [sanitizeInput(name, 50), whatsapp, momo, hashPassword(password), fp.hash, JSON.stringify(fp.raw), fp.ip]
+        `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address, cash_balance, lifetime_earned, joined_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,NOW()) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
+        [sanitizeInput(name, 50), whatsapp, momo, hashPassword(password), fp.hash, JSON.stringify(fp.raw), fp.ip, WELCOME_BONUS]
       );
       const u = result.rows[0];
-      
-      // Send Telegram notification for new user signup (must await on serverless)
+
+      // Record welcome bonus as a locked transaction
+      try {
+        await pool.query(
+          `INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)`,
+          [u.id, 'bonus', '🎁 Welcome Bonus (unlocks after 3 approved ideas + 7 days)', WELCOME_BONUS, 'locked']
+        );
+      } catch (_) {}
+
+      // Telegram notification
       try {
         const botToken = process.env.TELEGRAM_BOT_TOKEN;
         const chatId = process.env.TELEGRAM_CHAT_ID;
         if (botToken && chatId) {
           const safeName = (u.name || 'Unknown').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-          const msgText = `🎉 <b>New User Registration!</b>\n\n👤 Name: ${safeName}\n📱 WhatsApp: ${u.whatsapp}\n💰 MoMo: ${u.momo}\n📊 Rank: ${u.rank}\n\nTotal users are growing! 📈`;
-          const tgResp = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chat_id: chatId, text: msgText, parse_mode: 'HTML' })
+          await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, parse_mode: 'HTML',
+              text: `🎉 <b>New User Registration!</b>\n\n👤 ${safeName}\n📱 WhatsApp: ${u.whatsapp}\n💰 MoMo: ${u.momo}\n📊 Rank: ${u.rank}\n🎁 Welcome bonus: GH₵${WELCOME_BONUS} (locked)\n\nTotal users growing! 📈` })
           });
-          const tgData = await tgResp.json();
-          if (!tgData.ok) console.error('Telegram signup notification error:', tgData.description);
         }
-      } catch (e) { console.error('Telegram signup error:', e.message); }
+      } catch (_) {}
       
       res.status(201).json({
         token: signToken({ id: u.id, name: u.name, role: 'user' }),
-        user: { id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, xp: u.xp, points: u.points, cashBalance: parseFloat(u.cash_balance), status: u.status },
+        user: { id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, xp: u.xp, points: u.points, cashBalance: parseFloat(u.cash_balance), status: u.status, welcomeBonus: WELCOME_BONUS },
       });
     } catch (err) {
       if (err.code === '23505') res.status(409).json({ error: 'Account already exists' });
@@ -70,7 +77,6 @@ module.exports = async (req, res) => {
     try {
       const { identifier, whatsapp, password } = req.body;
       const phone = identifier || whatsapp;
-      // Bot protection on login too
       if (isBotRequest(req)) return res.status(403).json({ error: 'Access denied' });
       if (!phone || !password) return res.status(400).json({ error: 'Phone and password required' });
       
@@ -86,18 +92,14 @@ module.exports = async (req, res) => {
         await pool.query('UPDATE arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', user.id]);
         user.status = 'active';
       }
-      // v3: Force-check must_reset_password with an explicit query (SELECT * may not include new columns in cached plans)
       const resetCheck = await pool.query('SELECT must_reset_password FROM arena_users WHERE id = $1', [user.id]);
       const mustReset = resetCheck.rows[0]?.must_reset_password;
-      if (mustReset) {
-        return res.status(403).json({ error: 'PASSWORD_RESET_REQUIRED', mustReset: true, userId: user.id });
-      }
+      if (mustReset) return res.status(403).json({ error: 'PASSWORD_RESET_REQUIRED', mustReset: true, userId: user.id });
       if (!comparePassword(password, user.password_hash)) return res.status(401).json({ error: 'Wrong password' });
       
       const fp = extractFingerprint(req);
       await pool.query('UPDATE arena_users SET ip_address = $1, updated_at = NOW() WHERE id = $2', [fp.ip, user.id]);
 
-      // Telegram login notification
       try {
         const botToken = process.env.TELEGRAM_BOT_TOKEN;
         const chatId = process.env.TELEGRAM_CHAT_ID;
@@ -106,8 +108,7 @@ module.exports = async (req, res) => {
           await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ chat_id: chatId, parse_mode: 'HTML',
-              text: `🔐 <b>User Login</b>\n\n👤 ${safeName}\n📱 ${user.whatsapp}\n💰 Balance: GH₵${parseFloat(user.cash_balance).toFixed(2)}\n📊 Rank: ${user.rank}`
-            })
+              text: `🔐 <b>User Login</b>\n\n👤 ${safeName}\n📱 ${user.whatsapp}\n💰 Balance: GH₵${parseFloat(user.cash_balance).toFixed(2)}\n📊 Rank: ${user.rank}` })
           });
         }
       } catch (_) {}
@@ -135,7 +136,6 @@ module.exports = async (req, res) => {
     return;
   }
   
-  // Set new password — only works when must_reset_password is TRUE
   if (action === 'set-new-password' && req.method === 'POST') {
     try {
       const { userId, newPassword } = req.body;
@@ -153,6 +153,3 @@ module.exports = async (req, res) => {
 
   res.status(404).json({ error: 'Unknown auth endpoint' });
 };
-
-
-

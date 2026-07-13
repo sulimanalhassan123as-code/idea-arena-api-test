@@ -1,7 +1,7 @@
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
-function signToken(payload, expiresIn = '7d') {
+function signToken(payload, expiresIn = '365d') {
   return jwt.sign(payload, process.env.JWT_SECRET, { expiresIn });
 }
 

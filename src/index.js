@@ -43,4 +43,19 @@ const PORT = process.env.PORT || 5000;
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Idea Arena API running on port ${PORT}`);
   console.log(`📍 Environment: ${process.env.NODE_ENV || 'development'}`);
+
+  // Self-ping every 14 minutes to prevent Render free tier from sleeping
+  if (process.env.NODE_ENV === 'production') {
+    const https = require('https');
+    const SELF_URL = process.env.RENDER_EXTERNAL_URL || 'https://idea-arena-api.onrender.com';
+    setInterval(() => {
+      https.get(`${SELF_URL}/api/health`, (res) => {
+        console.log(`[Keep-alive] ping OK — ${new Date().toISOString()}`);
+        res.resume();
+      }).on('error', (err) => {
+        console.warn('[Keep-alive] ping failed:', err.message);
+      });
+    }, 14 * 60 * 1000); // every 14 minutes
+    console.log('🔔 Keep-alive pinger started (every 14 min)');
+  }
 });

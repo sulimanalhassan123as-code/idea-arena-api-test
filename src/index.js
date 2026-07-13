@@ -18,6 +18,9 @@ app.use(express.json({ limit: '1mb' }));
 app.set('trust proxy', 1);
 
 // Health check
+// Admin key (fallback for local dev)
+if (!process.env.ADMIN_KEY) process.env.ADMIN_KEY = 'ia-owner-2026-nh';
+
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'idea-arena-api', version: '1.0.0', time: new Date().toISOString() });
 });
@@ -27,6 +30,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/ideas', require('./routes/ideas'));
 app.use('/api/wallet', require('./routes/wallet'));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api/announcements', require('./routes/announcements'));
 
 // 404 handler
 app.use((req, res) => {

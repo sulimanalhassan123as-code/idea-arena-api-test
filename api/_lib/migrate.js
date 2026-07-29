@@ -126,6 +126,7 @@ async function ensureSchema(pool) {
       `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS offenses INTEGER DEFAULT 0`,
       `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS suspended_until TIMESTAMPTZ`,
       `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS fingerprint_hash TEXT`,
+      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS joined_at TIMESTAMPTZ DEFAULT NOW()`,
       `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS device_info TEXT`,
       `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS ip_address TEXT`,
       `ALTER TABLE arena_ideas ADD COLUMN IF NOT EXISTS points_awarded INTEGER DEFAULT 0`,

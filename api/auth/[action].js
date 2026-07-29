@@ -35,8 +35,8 @@ module.exports = async (req, res) => {
       if (dup.rows.length > 0) return res.status(409).json({ error: 'Account already exists. Please login.' });
       
       const result = await pool.query(
-        `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address, cash_balance, lifetime_earned, joined_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,NOW()) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
+        `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address, cash_balance, lifetime_earned)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
         [sanitizeInput(name, 50), whatsapp, momo, hashPassword(password), fp.hash, JSON.stringify(fp.raw), fp.ip, WELCOME_BONUS]
       );
       const u = result.rows[0];

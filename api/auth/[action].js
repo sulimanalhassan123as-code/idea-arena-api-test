@@ -3,11 +3,17 @@ const { signToken, hashPassword, comparePassword, getAuthUser, extractFingerprin
 const { applyCors } = require('../_lib/cors');
 const { checkLoginRateLimit, sanitizeInput } = require('../_lib/security');
 const { isBotRequest, checkSignupRateLimit, getClientIp } = require('../_lib/botprotection');
+const { ensureSchema } = require('../_lib/migrate');
 
 const WELCOME_BONUS = 5.00; // GH₵5 welcome bonus — locked until withdrawal conditions met
 
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
+  
+  // Auto-migrate DB schema on cold start
+  const pool = getPool();
+  await ensureSchema(pool);
+  
   const action = req.query.action || (req.url?.split('/').pop()?.split('?')[0]);
   
   if (action === 'signup' && req.method === 'POST') {
@@ -23,13 +29,11 @@ module.exports = async (req, res) => {
       if (whatsapp.length > 15 || momo.length > 15) return res.status(400).json({ error: 'Invalid phone number' });
       if (!/^\d+$/.test(whatsapp) || !/^\d+$/.test(momo)) return res.status(400).json({ error: 'Phone numbers must be digits only' });
       
-      const pool = getPool();
       const fp = extractFingerprint(req);
       
       const dup = await pool.query('SELECT id FROM arena_users WHERE fingerprint_hash = $1 OR whatsapp = $2 OR momo = $3', [fp.hash, whatsapp, momo]);
       if (dup.rows.length > 0) return res.status(409).json({ error: 'Account already exists. Please login.' });
       
-      // Create user with GH₵5 welcome bonus pre-loaded
       const result = await pool.query(
         `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address, cash_balance, lifetime_earned, joined_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,NOW()) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
@@ -37,7 +41,6 @@ module.exports = async (req, res) => {
       );
       const u = result.rows[0];
 
-      // Record welcome bonus as a locked transaction
       try {
         await pool.query(
           `INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)`,
@@ -45,7 +48,6 @@ module.exports = async (req, res) => {
         );
       } catch (_) {}
 
-      // Telegram notification
       try {
         const botToken = process.env.TELEGRAM_BOT_TOKEN;
         const chatId = process.env.TELEGRAM_CHAT_ID;
@@ -64,8 +66,9 @@ module.exports = async (req, res) => {
         user: { id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, xp: u.xp, points: u.points, cashBalance: parseFloat(u.cash_balance), status: u.status, welcomeBonus: WELCOME_BONUS },
       });
     } catch (err) {
+      console.error('[signup]', err.message);
       if (err.code === '23505') res.status(409).json({ error: 'Account already exists' });
-      else res.status(500).json({ error: 'Server error' });
+      else res.status(500).json({ error: 'Server error: ' + err.message });
     }
     return;
   }
@@ -80,7 +83,6 @@ module.exports = async (req, res) => {
       if (isBotRequest(req)) return res.status(403).json({ error: 'Access denied' });
       if (!phone || !password) return res.status(400).json({ error: 'Phone and password required' });
       
-      const pool = getPool();
       const result = await pool.query('SELECT * FROM arena_users WHERE whatsapp = $1 OR momo = $1', [phone]);
       if (result.rows.length === 0) return res.status(401).json({ error: 'Account not found. Please sign up.' });
       
@@ -92,8 +94,9 @@ module.exports = async (req, res) => {
         await pool.query('UPDATE arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', user.id]);
         user.status = 'active';
       }
-      const resetCheck = await pool.query('SELECT must_reset_password FROM arena_users WHERE id = $1', [user.id]);
-      const mustReset = resetCheck.rows[0]?.must_reset_password;
+      if (user.status === 'banned') return res.status(403).json({ error: 'Account permanently banned' });
+      
+      const mustReset = user.must_reset_password;
       if (mustReset) return res.status(403).json({ error: 'PASSWORD_RESET_REQUIRED', mustReset: true, userId: user.id });
       if (!comparePassword(password, user.password_hash)) return res.status(401).json({ error: 'Wrong password' });
       
@@ -115,10 +118,11 @@ module.exports = async (req, res) => {
 
       res.json({
         token: signToken({ id: user.id, name: user.name, role: 'user' }),
-        user: { id: user.id, name: user.name, whatsapp: user.whatsapp, momo: user.momo, rank: user.rank, xp: user.xp, points: user.points, cashBalance: parseFloat(user.cash_balance), lifetimeEarned: parseFloat(user.lifetime_earned), lifetimeCashout: parseFloat(user.lifetime_cashout), status: user.status },
+        user: { id: user.id, name: user.name, whatsapp: user.whatsapp, momo: user.momo, rank: user.rank, xp: user.xp || 0, points: user.points || 0, cashBalance: parseFloat(user.cash_balance), lifetimeEarned: parseFloat(user.lifetime_earned || 0), lifetimeCashout: parseFloat(user.lifetime_cashout || 0), status: user.status },
       });
     } catch (err) {
-      res.status(500).json({ error: 'Server error' });
+      console.error('[login]', err.message);
+      res.status(500).json({ error: 'Server error: ' + err.message });
     }
     return;
   }
@@ -127,11 +131,10 @@ module.exports = async (req, res) => {
     const user = getAuthUser(req);
     if (!user) return res.status(401).json({ error: 'Not authenticated' });
     try {
-      const pool = getPool();
       const result = await pool.query('SELECT id, name, whatsapp, momo, rank, xp, points, cash_balance, lifetime_earned, lifetime_cashout, status, max_submissions_daily FROM arena_users WHERE id = $1', [user.id]);
       if (result.rows.length === 0) return res.status(404).json({ error: 'User not found' });
       const u = result.rows[0];
-      res.json({ id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, xp: u.xp, points: u.points, cashBalance: parseFloat(u.cash_balance), lifetimeEarned: parseFloat(u.lifetime_earned), lifetimeCashout: parseFloat(u.lifetime_cashout), status: u.status, maxSubmissionsDaily: u.max_submissions_daily });
+      res.json({ id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, xp: u.xp || 0, points: u.points || 0, cashBalance: parseFloat(u.cash_balance), lifetimeEarned: parseFloat(u.lifetime_earned || 0), lifetimeCashout: parseFloat(u.lifetime_cashout || 0), status: u.status, maxSubmissionsDaily: u.max_submissions_daily || 3 });
     } catch (err) { res.status(500).json({ error: 'Server error' }); }
     return;
   }
@@ -141,7 +144,6 @@ module.exports = async (req, res) => {
       const { userId, newPassword } = req.body;
       if (!userId || !newPassword || newPassword.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
       const bcrypt = require('bcryptjs');
-      const pool = getPool();
       const check = await pool.query('SELECT id, must_reset_password FROM arena_users WHERE id = $1', [userId]);
       if (check.rows.length === 0) return res.status(404).json({ error: 'User not found' });
       if (!check.rows[0].must_reset_password) return res.status(403).json({ error: 'No password reset pending for this account' });

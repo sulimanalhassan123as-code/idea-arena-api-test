@@ -487,9 +487,6 @@ module.exports = async (req, res) => {
 
   res.status(404).json({ error: 'Unknown admin endpoint' });
 
-
-
-
   // ── Premium upgrade approval ─────────────────────────────────────────────
   if (action === 'approve-premium' && req.method === 'POST') {
     const { userId } = req.body || {};
@@ -497,7 +494,6 @@ module.exports = async (req, res) => {
     try {
       const pool = getPool();
       await pool.query('UPDATE arena_users SET is_premium = true, premium_paid_at = NOW() WHERE id = $1', [userId]);
-      // Notify user via bot
       try {
         const botToken = process.env.TELEGRAM_BOT_TOKEN;
         const chatId = process.env.TELEGRAM_CHAT_ID;
@@ -515,15 +511,7 @@ module.exports = async (req, res) => {
   }
 
   if (action === 'revoke-premium' && req.method === 'POST') {
-    const { userId } = req.body || {
-if (!userId) return res.status(400).json({ error: 'Missing userId' });
-    try {
-      const pool = getPool();
-      await pool.query('UPDATE arena_users SET is_premium = false WHERE id = $1', [userId]);
-      return res.json({ success: true, message: 'Premium revoked.' });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
-  }
-};
+    const { userId } = req.body || {};
     if (!userId) return res.status(400).json({ error: 'Missing userId' });
     try {
       const pool = getPool();
@@ -531,3 +519,4 @@ if (!userId) return res.status(400).json({ error: 'Missing userId' });
       return res.json({ success: true, message: 'Premium revoked.' });
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }
+};

@@ -39,7 +39,7 @@ module.exports = async (req, res) => {
         todayReferrals: parseInt(stats.rows[0]?.today || 0), dailyLimit: REFERRER_DAILY_LIMIT, rewardPerReferral: REFERRAL_REWARD,
         recentReferrals: recentReferrals.rows.map(r => ({ name: r.referred_name, date: r.created_at })),
       });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+    } catch (err) { console.error('[referral-info] error:', err.message, err.stack); return res.status(500).json({ error: 'Server error', _debug: err.message }); }
   }
 
   if (action === 'referral-share' && req.method === 'POST') {
@@ -69,7 +69,7 @@ module.exports = async (req, res) => {
       return res.json({ isPremium: u.rows[0].is_premium, premiumPaidAt: u.rows[0].premium_paid_at, price: PREMIUM_PRICE,
         benefits: { fastWithdrawal: true, minWithdraw: 20, minIdeas: 1, noDailyLimit: true, bonusMultiplier: 1.5, tutorialAccess: true, chatBadge: true }
       });
-    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+    } catch (err) { console.error('[premium-status] error:', err.message, err.stack); return res.status(500).json({ error: 'Server error', _debug: err.message }); }
   }
 
   if (action === 'premium-upgrade' && req.method === 'POST') {

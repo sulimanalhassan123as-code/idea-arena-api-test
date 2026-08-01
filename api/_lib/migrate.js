@@ -207,7 +207,7 @@ async function ensureSchemaV2(pool) {
     // Generate referral codes for existing users who don't have one
     await pool.query(`
       UPDATE arena_users 
-      SET referral_code = 'ARENA' || id 
+      SET referral_code = 'ARENA' || SUBSTRING(REPLACE(id::text, '-', ''), 1, 8) 
       WHERE referral_code IS NULL
     `).catch(() => {});
 

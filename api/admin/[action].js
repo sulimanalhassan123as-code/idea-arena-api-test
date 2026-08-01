@@ -486,7 +486,6 @@ module.exports = async (req, res) => {
   }
 
   res.status(404).json({ error: 'Unknown admin endpoint' });
-};
 
 
 
@@ -516,7 +515,15 @@ module.exports = async (req, res) => {
   }
 
   if (action === 'revoke-premium' && req.method === 'POST') {
-    const { userId } = req.body || {};
+    const { userId } = req.body || {
+if (!userId) return res.status(400).json({ error: 'Missing userId' });
+    try {
+      const pool = getPool();
+      await pool.query('UPDATE arena_users SET is_premium = false WHERE id = $1', [userId]);
+      return res.json({ success: true, message: 'Premium revoked.' });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+};
     if (!userId) return res.status(400).json({ error: 'Missing userId' });
     try {
       const pool = getPool();

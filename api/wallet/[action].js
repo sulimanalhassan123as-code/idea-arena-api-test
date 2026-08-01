@@ -18,7 +18,7 @@ module.exports = async (req, res) => {
     try {
       const pool = getPool();
       const result = await pool.query(
-        `SELECT u.cash_balance, u.points, u.lifetime_earned, u.lifetime_cashout, u.joined_at,
+        `SELECT u.cash_balance, u.points, u.lifetime_earned, u.lifetime_cashout, u.joined_at, u.is_premium,
                 (SELECT COUNT(*) FROM arena_ideas i WHERE i.user_id = u.id AND i.status = 'approved') AS approved_ideas
          FROM arena_users u WHERE u.id = $1`, [user.id]);
       if (result.rows.length === 0) return res.status(404).json({ error: 'User not found' });
@@ -29,23 +29,29 @@ module.exports = async (req, res) => {
       const cashBalance = parseFloat(u.cash_balance);
 
       // Compute what's withdrawable vs locked
-      const meetsBalance  = cashBalance >= WITHDRAW_MIN_BALANCE;
-      const meetsIdeas    = approvedIdeas >= WITHDRAW_MIN_APPROVED;
-      const meetsDays     = daysSinceJoin >= WITHDRAW_MIN_DAYS;
+      // Premium users get lower thresholds
+      const isPremium = u.is_premium || false;
+      const minBalance = isPremium ? 20 : WITHDRAW_MIN_BALANCE;
+      const minIdeas   = isPremium ? 1 : WITHDRAW_MIN_APPROVED;
+      const minDays    = isPremium ? 1 : WITHDRAW_MIN_DAYS;
+      const meetsBalance  = cashBalance >= minBalance;
+      const meetsIdeas    = approvedIdeas >= minIdeas;
+      const meetsDays     = daysSinceJoin >= minDays;
       const canWithdraw   = meetsBalance && meetsIdeas && meetsDays;
 
       // Friendly progress messages
       const locks = [];
-      if (!meetsBalance)  locks.push(`GH₵${cashBalance.toFixed(2)} / GH₵${WITHDRAW_MIN_BALANCE} balance`);
-      if (!meetsIdeas)    locks.push(`${approvedIdeas} / ${WITHDRAW_MIN_APPROVED} approved ideas`);
-      if (!meetsDays)     locks.push(`Day ${daysSinceJoin} / ${WITHDRAW_MIN_DAYS} membership days`);
+      if (!meetsBalance)  locks.push(`GH₵${cashBalance.toFixed(2)} / GH₵${minBalance} balance`);
+      if (!meetsIdeas)    locks.push(`${approvedIdeas} / ${minIdeas} approved ideas`);
+      if (!meetsDays)     locks.push(`Day ${daysSinceJoin} / ${minDays} membership days`);
 
       return res.json({
         cashBalance,
         points: u.points,
         lifetimeEarned: parseFloat(u.lifetime_earned),
         lifetimeCashout: parseFloat(u.lifetime_cashout),
-        withdrawThreshold: WITHDRAW_MIN_BALANCE,
+        withdrawThreshold: minBalance,
+        isPremium,
         canWithdraw,
         approvedIdeas,
         daysSinceJoin,
@@ -74,12 +80,18 @@ module.exports = async (req, res) => {
       const daysSinceJoin = Math.floor((Date.now() - joinedAt.getTime()) / (1000 * 60 * 60 * 24));
 
       // Hard lock checks
-      if (balance < WITHDRAW_MIN_BALANCE)
-        return res.status(400).json({ error: `You need GH₵${WITHDRAW_MIN_BALANCE} to withdraw. You have GH₵${balance.toFixed(2)}.`, lock: 'balance' });
-      if (approvedIdeas < WITHDRAW_MIN_APPROVED)
-        return res.status(400).json({ error: `You need ${WITHDRAW_MIN_APPROVED} approved ideas to withdraw. You have ${approvedIdeas}.`, lock: 'ideas' });
-      if (daysSinceJoin < WITHDRAW_MIN_DAYS)
-        return res.status(400).json({ error: `You need to be a member for ${WITHDRAW_MIN_DAYS} days. You've been here ${daysSinceJoin} days.`, lock: 'days' });
+      // Get premium status for threshold
+      const premRow = await pool.query('SELECT is_premium FROM arena_users WHERE id = $1', [user.id]);
+      const isPrem = premRow.rows[0]?.is_premium || false;
+      const wMinBalance = isPrem ? 20 : WITHDRAW_MIN_BALANCE;
+      const wMinIdeas = isPrem ? 1 : WITHDRAW_MIN_APPROVED;
+      const wMinDays = isPrem ? 1 : WITHDRAW_MIN_DAYS;
+      if (balance < wMinBalance)
+        return res.status(400).json({ error: `You need GH₵${wMinBalance} to withdraw. You have GH₵${balance.toFixed(2)}.`, lock: 'balance' });
+      if (approvedIdeas < wMinIdeas)
+        return res.status(400).json({ error: `You need ${wMinIdeas} approved ideas to withdraw. You have ${approvedIdeas}.`, lock: 'ideas' });
+      if (daysSinceJoin < wMinDays)
+        return res.status(400).json({ error: `You need to be a member for ${wMinDays} days. You've been here ${daysSinceJoin} days.`, lock: 'days' });
       
       const existing = await pool.query('SELECT id FROM arena_payouts WHERE user_id = $1 AND status = $2', [authUser.id, 'pending']);
       if (existing.rows.length > 0) return res.status(400).json({ error: 'You already have a pending withdrawal. Wait for it to be processed.' });

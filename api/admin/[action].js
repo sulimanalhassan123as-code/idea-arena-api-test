@@ -490,3 +490,37 @@ module.exports = async (req, res) => {
 
 
 
+
+  // ── Premium upgrade approval ─────────────────────────────────────────────
+  if (action === 'approve-premium' && req.method === 'POST') {
+    const { userId } = req.body || {};
+    if (!userId) return res.status(400).json({ error: 'Missing userId' });
+    try {
+      const pool = getPool();
+      await pool.query('UPDATE arena_users SET is_premium = true, premium_paid_at = NOW() WHERE id = $1', [userId]);
+      // Notify user via bot
+      try {
+        const botToken = process.env.TELEGRAM_BOT_TOKEN;
+        const chatId = process.env.TELEGRAM_CHAT_ID;
+        const u = await pool.query('SELECT name FROM arena_users WHERE id = $1', [userId]);
+        if (botToken && chatId) {
+          await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, parse_mode: 'HTML',
+              text: `👑 Premium activated for ${u.rows[0]?.name || 'user'}!` })
+          });
+        }
+      } catch (_) {}
+      return res.json({ success: true, message: 'Premium activated!' });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }
+
+  if (action === 'revoke-premium' && req.method === 'POST') {
+    const { userId } = req.body || {};
+    if (!userId) return res.status(400).json({ error: 'Missing userId' });
+    try {
+      const pool = getPool();
+      await pool.query('UPDATE arena_users SET is_premium = false WHERE id = $1', [userId]);
+      return res.json({ success: true, message: 'Premium revoked.' });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
+  }

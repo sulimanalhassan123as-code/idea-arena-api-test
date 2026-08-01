@@ -154,4 +154,66 @@ async function ensureSchema(pool) {
   }
 }
 
-module.exports = { ensureSchema };
+module.exports = { ensureSchema, ensureSchemaV2 };
+
+// Auto-run v2 after v1
+const _origEnsureSchema = ensureSchema;
+module.exports.ensureSchema = async function(pool) {
+  await _origEnsureSchema(pool);
+  await ensureSchemaV2(pool);
+};
+
+// ===== v2 MIGRATIONS — referral, premium, chat =====
+async function ensureSchemaV2(pool) {
+  try {
+    // Add new columns to arena_users
+    const alterColsV2 = [
+      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS referral_code TEXT UNIQUE`,
+      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS referred_by INTEGER REFERENCES arena_users(id)`,
+      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN DEFAULT FALSE`,
+      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS premium_paid_at TIMESTAMPTZ`,
+      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS daily_login_streak INTEGER DEFAULT 0`,
+      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS last_login_date DATE`,
+    ];
+    for (const sql of alterColsV2) {
+      await pool.query(sql).catch(() => {});
+    }
+
+    // Referral tracking table
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS arena_referrals (
+        id SERIAL PRIMARY KEY,
+        referrer_id INTEGER REFERENCES arena_users(id),
+        referred_id INTEGER REFERENCES arena_users(id),
+        reward_given BOOLEAN DEFAULT FALSE,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+
+    // Chat room messages
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS arena_chat_messages (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES arena_users(id),
+        user_name TEXT NOT NULL,
+        user_rank TEXT DEFAULT 'Bronze',
+        is_premium BOOLEAN DEFAULT FALSE,
+        is_owner BOOLEAN DEFAULT FALSE,
+        message TEXT NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+
+    // Generate referral codes for existing users who don't have one
+    await pool.query(`
+      UPDATE arena_users 
+      SET referral_code = 'ARENA' || id 
+      WHERE referral_code IS NULL
+    `).catch(() => {});
+
+  } catch (err) {
+    console.error('[migrate v2] error:', err.message);
+  }
+}
+
+module.exports.ensureSchemaV2 = ensureSchemaV2;

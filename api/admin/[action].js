@@ -74,7 +74,7 @@ module.exports = async (req, res) => {
   
   if (action === 'users') {
     try {
-      const result = await pool.query(`SELECT id, name, whatsapp, momo, rank, points, cash_balance, lifetime_earned, status, offenses, suspended_until, ip_address, device_info, created_at, (SELECT COUNT(*) FROM arena_ideas WHERE user_id = arena_users.id) as idea_count FROM arena_users ORDER BY created_at DESC`);
+      const result = await pool.query(`SELECT id, name, whatsapp, momo, rank, points, cash_balance, lifetime_earned, status, offenses, suspended_until, ip_address, device_info, created_at, is_premium, referral_code, (SELECT COUNT(*) FROM arena_ideas WHERE user_id = arena_users.id) as idea_count FROM arena_users ORDER BY created_at DESC`);
       return res.json(result.rows.map(u => ({ id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, points: u.points, cashBalance: parseFloat(u.cash_balance), lifetimeEarned: parseFloat(u.lifetime_earned), status: u.status, offenses: u.offenses, suspendedUntil: u.suspended_until, ipAddress: u.ip_address, deviceInfo: u.device_info, ideaCount: parseInt(u.idea_count), joined: u.created_at })));
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }

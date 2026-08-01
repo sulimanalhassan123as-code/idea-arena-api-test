@@ -63,21 +63,29 @@ module.exports = async (req, res) => {
       
       // Process referral code if provided
       const referralCode = req.body.referralCode;
-      if (referralCode) {
+      if (referralCode && typeof referralCode === 'string' && referralCode.length <= 20) {
         try {
-          const referrer = await pool.query('SELECT id FROM arena_users WHERE referral_code = ', [referralCode]);
+          // Ensure referral tables exist
+          await pool.query(`CREATE TABLE IF NOT EXISTS arena_referrals (
+            id SERIAL PRIMARY KEY,
+            referrer_id INTEGER NOT NULL,
+            referred_id INTEGER NOT NULL,
+            reward_given BOOLEAN DEFAULT false,
+            created_at TIMESTAMPTZ DEFAULT NOW()
+          )`);
+          const referrer = await pool.query('SELECT id FROM arena_users WHERE referral_code = $1', [referralCode]);
           if (referrer.rows.length > 0 && referrer.rows[0].id !== u.id) {
             const referrerId = referrer.rows[0].id;
             // Link referral
-            await pool.query('UPDATE arena_users SET referred_by =  WHERE id = ', [referrerId, u.id]);
+            await pool.query('UPDATE arena_users SET referred_by = $1 WHERE id = $2', [referrerId, u.id]);
             // Create referral record
-            await pool.query('INSERT INTO arena_referrals (referrer_id, referred_id, reward_given) VALUES (, , true)', [referrerId, u.id]);
-            // Reward referrer
-            await pool.query('UPDATE arena_users SET cash_balance = cash_balance + 2, lifetime_earned = COALESCE(lifetime_earned, 0) + 2, points = points + 20 WHERE id = ', [referrerId]);
+            await pool.query('INSERT INTO arena_referrals (referrer_id, referred_id, reward_given) VALUES ($1, $2, true)', [referrerId, u.id]);
+            // Reward referrer GH₵2
+            await pool.query('UPDATE arena_users SET cash_balance = cash_balance + $1, lifetime_earned = COALESCE(lifetime_earned, 0) + $1, points = points + 20 WHERE id = $2', [2.00, referrerId]);
             // Log transaction for referrer
-            await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES (, , , , 20, )', [referrerId, 'referral', 'Referral bonus - new user signup', 2.00, 'completed']);
+            await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1, $2, $3, $4, 20, $5)', [referrerId, 'referral', 'Referral bonus - new user signup', 2.00, 'completed']);
           }
-        } catch (_) {}
+        } catch (refErr) { console.error('Referral error:', refErr.message); }
       }
 
       res.status(201).json({

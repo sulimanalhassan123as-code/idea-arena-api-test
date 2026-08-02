@@ -169,6 +169,7 @@ async function ensureSchemaV2(pool) {
     // Add new columns to arena_users
     const alterColsV2 = [
       `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS referral_code TEXT UNIQUE`,
+      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS rank_override BOOLEAN DEFAULT FALSE`,
       `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS referred_by INTEGER REFERENCES arena_users(id)`,
       `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN DEFAULT FALSE`,
       `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS premium_paid_at TIMESTAMPTZ`,

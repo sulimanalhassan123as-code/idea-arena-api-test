@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "pg": "^8.13.0",
     "bcryptjs": "^2.4.3",
+    "groq-sdk": "^0.7.0",
     "jsonwebtoken": "^9.0.2",
-    "groq-sdk": "^0.7.0"
+    "pg": "^8.13.0"
   },
   "engines": {
     "node": ">=18.0.0"

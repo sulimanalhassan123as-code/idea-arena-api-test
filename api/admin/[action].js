@@ -36,6 +36,23 @@ module.exports = async (req, res) => {
       return res.json({ token: signToken({ id: admin.id, username: admin.username, role: 'admin' }, '24h'), username: admin.username });
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }
+
+  if (action === 'change-password' && method === 'POST') {
+    try {
+      const { username, currentPassword, newPassword } = req.body;
+      if (!username || !currentPassword || !newPassword) return res.status(400).json({ error: 'All fields required' });
+      if (newPassword.length < 4) return res.status(400).json({ error: 'New password too short (min 4 chars)' });
+      const pool = getPool();
+      const result = await pool.query('SELECT * FROM arena_admins WHERE username = $1', [username]);
+      if (result.rows.length === 0) return res.status(401).json({ error: 'Invalid credentials' });
+      const admin = result.rows[0];
+      if (!comparePassword(currentPassword, admin.password_hash)) return res.status(401).json({ error: 'Current password is wrong' });
+      const bcrypt = require('bcryptjs');
+      const newHash = bcrypt.hashSync(newPassword, 10);
+      await pool.query('UPDATE arena_admins SET password_hash = $1 WHERE username = $2', [newHash, username]);
+      return res.json({ success: true, message: 'Password updated successfully' });
+    } catch (err) { return res.status(500).json({ error: 'Server error: ' + err.message }); }
+  }
   
   // All other admin endpoints require admin auth
   const admin = getAuthUser(req);

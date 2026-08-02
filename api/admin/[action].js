@@ -102,11 +102,14 @@ module.exports = async (req, res) => {
       const newBalance = parseFloat(xpR.rows[0]?.cash_balance || 0);
       const userName = (xpR.rows[0]?.name || 'Unknown').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
       const userMomo = xpR.rows[0]?.momo || '';
-      let rank = 'Bronze';
-      if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
-      await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
+      const overrideR = await pool.query('SELECT rank, rank_override FROM arena_users WHERE id = $1', [userId]);
+      let rank = overrideR.rows[0]?.rank || 'Bronze';
+      if (!overrideR.rows[0]?.rank_override) {
+        if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
+        await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
+      }
       // Notify about approval
-      let approvalMsg = `✅ <b>Idea Approved!</b>\n\n👤 ${userName}\n⭐ ${points} pts + GH₵${cash} awarded\n📊 New rank: ${rank}`;
+      let approvalMsg = `✅ <b>Idea Approved!</b>\n\n👤 ${userName}\n⭐ ${points} pts + GH₵${cash} awarded\n📊 Rank: ${rank}`;
       if (newBalance >= 20) {
         approvalMsg += `\n\n💰 <b>Ready to withdraw!</b> Balance is now GH₵${newBalance.toFixed(2)} — ${userName} can request a MoMo payout to ${userMomo}.`;
       }
@@ -195,12 +198,14 @@ module.exports = async (req, res) => {
             await pool.query('UPDATE arena_users SET points = points + $1, cash_balance = cash_balance + $2, lifetime_earned = lifetime_earned + $2, xp = xp + $1 WHERE id = $3', [parseInt(u.idea.points), parseFloat(u.idea.cash), userId]);
             await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,$5,$6)', [userId, 'earn', 'Idea approved', u.idea.cash, u.idea.points, 'paid']);
             
-            // Update rank
-            const xpR = await pool.query('SELECT xp FROM arena_users WHERE id = $1', [userId]);
-            const xp = xpR.rows[0]?.xp || 0;
-            let rank = 'Bronze';
-            if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
-            await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
+            // Update rank (respect manual overrides)
+            const xpRO = await pool.query('SELECT xp, rank, rank_override FROM arena_users WHERE id = $1', [userId]);
+            const xp = xpRO.rows[0]?.xp || 0;
+            let rank = xpRO.rows[0]?.rank || 'Bronze';
+            if (!xpRO.rows[0]?.rank_override) {
+              if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
+              await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
+            }
           }
         }
         
@@ -281,12 +286,14 @@ module.exports = async (req, res) => {
       if (reverseRewards && ideaData.status === 'approved' && (ideaData.points_awarded > 0 || ideaData.cash_awarded > 0)) {
         await pool.query('UPDATE arena_users SET points = GREATEST(points - $1, 0), cash_balance = GREATEST(cash_balance - $2, 0), xp = GREATEST(xp - $1, 0) WHERE id = $3', [ideaData.points_awarded, ideaData.cash_awarded, ideaData.user_id]);
         await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,$5,$6)', [ideaData.user_id, 'adjustment', 'Idea deleted - rewards reversed', -parseFloat(ideaData.cash_awarded), -ideaData.points_awarded, 'paid']);
-        // Recalculate rank
-        const xpR = await pool.query('SELECT xp FROM arena_users WHERE id = $1', [ideaData.user_id]);
-        const xp = xpR.rows[0]?.xp || 0;
-        let rank = 'Bronze';
-        if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
-        await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, ideaData.user_id]);
+        // Recalculate rank (respect manual overrides)
+        const xpRD = await pool.query('SELECT xp, rank, rank_override FROM arena_users WHERE id = $1', [ideaData.user_id]);
+        const xpD = xpRD.rows[0]?.xp || 0;
+        let rankD = xpRD.rows[0]?.rank || 'Bronze';
+        if (!xpRD.rows[0]?.rank_override) {
+          if (xpD >= 10000) rankD = 'Diamond'; else if (xpD >= 5000) rankD = 'Gold'; else if (xpD >= 2000) rankD = 'Silver';
+          await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rankD, ideaData.user_id]);
+        }
       }
       
       await pool.query('DELETE FROM arena_ideas WHERE id = $1', [ideaId]);
@@ -305,7 +312,7 @@ module.exports = async (req, res) => {
       if (name !== undefined) { updates.push(`name = $${pIdx++}`); params.push(name); }
       if (whatsapp !== undefined) { updates.push(`whatsapp = $${pIdx++}`); params.push(whatsapp); }
       if (momo !== undefined) { updates.push(`momo = $${pIdx++}`); params.push(momo); }
-      if (rank !== undefined) { updates.push(`rank = $${pIdx++}`); params.push(rank); }
+      if (rank !== undefined) { updates.push(`rank = $${pIdx++}`); params.push(rank); updates.push(`rank_override = $${pIdx++}`); params.push(true); }
       if (points !== undefined) { updates.push(`points = $${pIdx++}`); params.push(parseInt(points)); }
       if (cashBalance !== undefined) { updates.push(`cash_balance = $${pIdx++}`); params.push(parseFloat(cashBalance)); }
       if (status !== undefined) { updates.push(`status = $${pIdx++}`); params.push(status); }
@@ -332,14 +339,30 @@ module.exports = async (req, res) => {
         }
       }
       await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,$5,$6)', [userId, 'adjustment', description || 'Admin adjustment', parseFloat(cashDelta) || 0, parseInt(pointsDelta) || 0, 'paid']);
-      // Recalculate rank
+      // Recalculate rank (respect manual overrides)
+      const xpRA = await pool.query('SELECT xp, rank, rank_override FROM arena_users WHERE id = $1', [userId]);
+      const xpA = xpRA.rows[0]?.xp || 0;
+      let rankA = xpRA.rows[0]?.rank || 'Bronze';
+      if (!xpRA.rows[0]?.rank_override) {
+        if (xpA >= 10000) rankA = 'Diamond'; else if (xpA >= 5000) rankA = 'Gold'; else if (xpA >= 2000) rankA = 'Silver';
+        await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rankA, userId]);
+      }
+      return res.json({ success: true, message: `Adjusted: ${pointsDelta || 0} pts, GH₵${cashDelta || 0}`, rank: rankA });
+    } catch (err) { return res.status(500).json({ error: err.message }); }
+  }
+
+  // Clear rank override — return to automatic XP-based rank calculation
+  if (action === 'clear-rank-override' && method === 'POST') {
+    try {
+      const { userId } = req.body;
+      if (!userId) return res.status(400).json({ error: 'userId required' });
       const xpR = await pool.query('SELECT xp FROM arena_users WHERE id = $1', [userId]);
       const xp = xpR.rows[0]?.xp || 0;
       let rank = 'Bronze';
       if (xp >= 10000) rank = 'Diamond'; else if (xp >= 5000) rank = 'Gold'; else if (xp >= 2000) rank = 'Silver';
-      await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
-      return res.json({ success: true, message: `Adjusted: ${pointsDelta || 0} pts, GH₵${cashDelta || 0}`, rank });
-    } catch (err) { return res.status(500).json({ error: err.message }); }
+      await pool.query('UPDATE arena_users SET rank = $1, rank_override = FALSE WHERE id = $2', [rank, userId]);
+      return res.json({ success: true, message: `Rank override cleared. Recalculated to ${rank}`, rank });
+    } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }
 
   // Reset user password — forces user to set a brand-new password on next login

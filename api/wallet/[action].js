@@ -18,7 +18,7 @@ module.exports = async (req, res) => {
     try {
       const pool = getPool();
       const result = await pool.query(
-        `SELECT u.cash_balance, u.points, u.lifetime_earned, u.lifetime_cashout, u.joined_at, u.is_premium,
+        `SELECT u.cash_balance, u.points, u.lifetime_earned, u.lifetime_cashout, u.joined_at, u.is_premium, u.rank, u.name,
                 (SELECT COUNT(*) FROM arena_ideas i WHERE i.user_id = u.id AND i.status = 'approved') AS approved_ideas
          FROM arena_users u WHERE u.id = $1`, [user.id]);
       if (result.rows.length === 0) return res.status(404).json({ error: 'User not found' });
@@ -47,6 +47,8 @@ module.exports = async (req, res) => {
 
       return res.json({
         cashBalance,
+        rank: u.rank,
+        name: u.name,
         points: u.points,
         lifetimeEarned: parseFloat(u.lifetime_earned),
         lifetimeCashout: parseFloat(u.lifetime_cashout),

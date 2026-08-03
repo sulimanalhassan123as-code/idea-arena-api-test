@@ -1,4 +1,5 @@
-const { getPool } = require('../_lib/db');
+const { getPool } = require('../_lib/db')
+const { logCompetitionScore } = require('../_lib/competition');
 const { getAuthUser } = require('../_lib/auth');
 const { applyCors } = require('../_lib/cors');
 const { ensureSchema } = require('../_lib/migrate');
@@ -54,6 +55,7 @@ module.exports = async (req, res) => {
         if (e.message.includes('relation')) { await pool.query(`CREATE TABLE IF NOT EXISTS arena_earn_log (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, task_id VARCHAR(100) NOT NULL, task_type VARCHAR(20) NOT NULL, reward DECIMAL(10,2) NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())`); await pool.query(`INSERT INTO arena_earn_log (user_id, task_id, task_type, reward) VALUES ($1, $2, 'social_share', $3)`, [user.id, 'share_' + today, reward]); }
       });
       await pool.query(`UPDATE arena_users SET cash_balance = cash_balance + $2, lifetime_earned = COALESCE(lifetime_earned, 0) + $2, points = points + 2 WHERE id = $1`, [user.id, reward]);
+      await logCompetitionScore(user.id, 'referral', 2, 'Referral bonus: +2 pts');
       return res.json({ success: true, reward, message: `You earned GH₵${reward.toFixed(2)} for sharing! 🎉` });
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }

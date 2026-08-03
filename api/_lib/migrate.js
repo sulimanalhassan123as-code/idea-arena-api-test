@@ -218,3 +218,78 @@ async function ensureSchemaV2(pool) {
 }
 
 module.exports.ensureSchemaV2 = ensureSchemaV2;
+
+// ===== v3 MIGRATIONS — Ranking Competition System =====
+async function ensureSchemaV3(pool) {
+  try {
+    // Active competitions
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS arena_competitions (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        type TEXT DEFAULT 'points',
+        start_date TIMESTAMPTZ NOT NULL,
+        end_date TIMESTAMPTZ NOT NULL,
+        status TEXT DEFAULT 'upcoming',
+        prize_pool NUMERIC(10,2) DEFAULT 0,
+        prize_structure JSONB DEFAULT '[]',
+        banner_color TEXT DEFAULT '#fdd835',
+        is_active BOOLEAN DEFAULT TRUE,
+        created_by TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+
+    // Competition entries — tracks who's participating
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS arena_competition_entries (
+        id SERIAL PRIMARY KEY,
+        competition_id INTEGER REFERENCES arena_competitions(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES arena_users(id) ON DELETE CASCADE,
+        joined_at TIMESTAMPTZ DEFAULT NOW(),
+        snapshot_points INTEGER DEFAULT 0,
+        UNIQUE(competition_id, user_id)
+      )
+    `);
+
+    // Competition score log — every point-earning event during a competition
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS arena_competition_scores (
+        id SERIAL PRIMARY KEY,
+        competition_id INTEGER REFERENCES arena_competitions(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES arena_users(id) ON DELETE CASCADE,
+        event_type TEXT NOT NULL,
+        points INTEGER DEFAULT 0,
+        description TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+
+    // Competition winners (recorded when competition ends)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS arena_competition_winners (
+        id SERIAL PRIMARY KEY,
+        competition_id INTEGER REFERENCES arena_competitions(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES arena_users(id) ON DELETE CASCADE,
+        rank INTEGER NOT NULL,
+        prize_amount NUMERIC(10,2) DEFAULT 0,
+        status TEXT DEFAULT 'pending',
+        awarded_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+
+  } catch (err) {
+    console.error('[migrate v3] error:', err.message);
+  }
+}
+
+module.exports.ensureSchemaV3 = ensureSchemaV3;
+
+// Hook v3 after v2
+const _v2Orig = module.exports.ensureSchema;
+module.exports.ensureSchema = async function(pool) {
+  await _v2Orig(pool);
+  await ensureSchemaV3(pool);
+};

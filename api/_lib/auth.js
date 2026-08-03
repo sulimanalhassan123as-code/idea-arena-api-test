@@ -56,4 +56,12 @@ function extractFingerprint(req) {
   };
 }
 
-module.exports = { signToken, verifyToken, getAuthUser, hashPassword, comparePassword, extractFingerprint };
+
+function getAdminUser(req) {
+  const user = getAuthUser(req);
+  if (!user) return null;
+  if (user.role !== 'admin') return null;
+  return user;
+}
+
+module.exports = { signToken, verifyToken, getAuthUser, getAdminUser, hashPassword, comparePassword, extractFingerprint };

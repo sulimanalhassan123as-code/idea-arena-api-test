@@ -1,4 +1,5 @@
-const { getPool } = require('../_lib/db');
+const { getPool } = require('../_lib/db')
+const { logCompetitionScore } = require('../_lib/competition');
 const { getAuthUser } = require('../_lib/auth');
 const { applyCors } = require('../_lib/cors');
 
@@ -205,6 +206,7 @@ module.exports = async (req, res) => {
       const isPremium = u.rows[0].is_premium || false;
       const multiplier = isPremium ? PREMIUM_MULTIPLIER : 1;
       const reward = parseFloat((REWARDS.daily_login * multiplier).toFixed(2));
+      await logCompetitionScore(user.id, 'daily_login', 1, `Daily login bonus: ${reward} pts`);
       const newStreak = (u.rows[0].daily_login_streak || 0) + 1;
 
       // Update login date and streak

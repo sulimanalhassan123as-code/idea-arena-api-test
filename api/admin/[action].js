@@ -118,6 +118,7 @@ module.exports = async (req, res) => {
       const userId = ideaResult.rows[0].user_id;
       await pool.query('UPDATE arena_users SET points = points + $1, cash_balance = cash_balance + $2, lifetime_earned = lifetime_earned + $2, xp = xp + $1 WHERE id = $3', [points, cash, userId]);
       await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,$5,$6)', [userId, 'earn', 'Idea approved', cash, points, 'paid']);
+      await logCompetitionScore(userId, 'idea_approved', parseInt(points), `Idea approved: +${points} pts`);
       const xpR = await pool.query('SELECT xp, cash_balance, name, momo FROM arena_users WHERE id = $1', [userId]);
       const xp = xpR.rows[0]?.xp || 0;
       const newBalance = parseFloat(xpR.rows[0]?.cash_balance || 0);
@@ -218,6 +219,7 @@ module.exports = async (req, res) => {
           if ((u.idea.status || 'approved') === 'approved' && (u.idea.points || 0) > 0) {
             await pool.query('UPDATE arena_users SET points = points + $1, cash_balance = cash_balance + $2, lifetime_earned = lifetime_earned + $2, xp = xp + $1 WHERE id = $3', [parseInt(u.idea.points), parseFloat(u.idea.cash), userId]);
             await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,$5,$6)', [userId, 'earn', 'Idea approved', u.idea.cash, u.idea.points, 'paid']);
+            await logCompetitionScore(userId, 'idea_approved', parseInt(u.idea.points), `Bulk idea approved: +${u.idea.points} pts`);
             
             // Update rank (respect manual overrides)
             const xpRO = await pool.query('SELECT xp, rank, rank_override FROM arena_users WHERE id = $1', [userId]);

@@ -69,7 +69,7 @@ module.exports = async (req, res) => {
       const u = await pool.query('SELECT is_premium, premium_paid_at FROM arena_users WHERE id = $1', [user.id]);
       if (u.rows.length === 0) return res.status(404).json({ error: 'User not found' });
       return res.json({ isPremium: u.rows[0].is_premium, premiumPaidAt: u.rows[0].premium_paid_at, price: PREMIUM_PRICE,
-        benefits: { fastWithdrawal: true, minWithdraw: 20, minIdeas: 1, noDailyLimit: true, bonusMultiplier: 1.5, tutorialAccess: true, chatBadge: true }
+        benefits: { fastWithdrawal: true, minWithdraw: 50, minIdeas: 1, noDailyLimit: true, bonusMultiplier: 1.5, tutorialAccess: true, chatBadge: true }
       });
     } catch (err) { console.error('[premium-status] error:', err.message, err.stack); return res.status(500).json({ error: 'Server error' }); }
   }

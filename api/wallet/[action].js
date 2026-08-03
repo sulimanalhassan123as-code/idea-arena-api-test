@@ -3,7 +3,7 @@ const { getAuthUser } = require('../_lib/auth');
 const { applyCors } = require('../_lib/cors');
 
 // Withdrawal rules — balance is the sole gate
-const WITHDRAW_MIN_BALANCE   = 50;   // Must have GH₵50+ — this is the ONLY requirement
+const WITHDRAW_MIN_BALANCE   = 150;   // Must have GH₵150+ — this is the ONLY requirement
 const WITHDRAW_MIN_APPROVED  = 0;    // No longer required
 const WITHDRAW_MIN_DAYS      = 0;    // No longer required
 const BONUS_LOCK_AMOUNT      = 5.00; // Welcome bonus is part of balance but counts toward unlock
@@ -31,7 +31,7 @@ module.exports = async (req, res) => {
       // Compute what's withdrawable vs locked
       // Premium users get lower thresholds
       const isPremium = u.is_premium || false;
-      const minBalance = isPremium ? 20 : WITHDRAW_MIN_BALANCE;
+      const minBalance = isPremium ? 50 : WITHDRAW_MIN_BALANCE;
       const meetsBalance  = cashBalance >= minBalance;
       const canWithdraw   = meetsBalance;
 
@@ -79,7 +79,7 @@ module.exports = async (req, res) => {
       // Get premium status for threshold
       const premRow = await pool.query('SELECT is_premium FROM arena_users WHERE id = $1', [user.id]);
       const isPrem = premRow.rows[0]?.is_premium || false;
-      const wMinBalance = isPrem ? 20 : WITHDRAW_MIN_BALANCE;
+      const wMinBalance = isPrem ? 50 : WITHDRAW_MIN_BALANCE;
       if (balance < wMinBalance)
         return res.status(400).json({ error: `You need GH₵${wMinBalance} to withdraw. You have GH₵${balance.toFixed(2)}.`, lock: 'balance' });
       

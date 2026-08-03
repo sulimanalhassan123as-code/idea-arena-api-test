@@ -327,12 +327,16 @@ router.post('/payouts/mark-all-paid', authenticateAdmin, async (req, res) => {
   }
 });
 
-// Helper: update rank based on XP
+// Helper: update rank based on XP (respects manual rank_override)
 async function updateRank(pool, userId) {
-  const result = await pool.query('SELECT xp FROM arena_users WHERE id = $1', [userId]);
+  const result = await pool.query('SELECT xp, rank, rank_override FROM arena_users WHERE id = $1', [userId]);
   if (result.rows.length === 0) return;
   
-  const xp = result.rows[0].xp;
+  const { xp, rank_override } = result.rows[0];
+  
+  // Don't override manually set ranks
+  if (rank_override) return;
+  
   let rank = 'Bronze';
   if (xp >= 10000) rank = 'Diamond';
   else if (xp >= 5000) rank = 'Gold';

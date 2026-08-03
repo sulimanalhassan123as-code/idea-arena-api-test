@@ -280,6 +280,8 @@ async function ensureSchemaV3(pool) {
       )
     `);
 
+    // Welcome bonus dedup column
+    await pool.query(`ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS welcome_bonus_claimed BOOLEAN DEFAULT FALSE`);
   } catch (err) {
     console.error('[migrate v3] error:', err.message);
   }
@@ -294,5 +296,4 @@ module.exports.ensureSchema = async function(pool) {
   await ensureSchemaV3(pool);
 };
 
--- Welcome bonus dedup: ensure each user gets exactly one welcome bonus
-ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS welcome_bonus_claimed BOOLEAN DEFAULT FALSE;
+

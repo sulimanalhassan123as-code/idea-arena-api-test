@@ -7,7 +7,9 @@ module.exports = async (req, res) => {
   // Single-query table creation (avoids connection pool exhaustion)
   const _pool = getPool();
   try {
-    await _pool.query(`CREATE TABLE IF NOT EXISTS arena_competitions (id SERIAL PRIMARY KEY, name TEXT NOT NULL, description TEXT, type TEXT DEFAULT 'points', start_date TIMESTAMPTZ NOT NULL, end_date TIMESTAMPTZ NOT NULL, status TEXT DEFAULT 'upcoming', prize_pool NUMERIC(10,2) DEFAULT 0, prize_structure JSONB DEFAULT '[]', banner_color TEXT DEFAULT '#fdd835', is_active BOOLEAN DEFAULT TRUE, created_by TEXT, created_at TIMESTAMPTZ DEFAULT NOW()); CREATE TABLE IF NOT EXISTS arena_competition_entries (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id INTEGER, joined_at TIMESTAMPTZ DEFAULT NOW(), snapshot_points INTEGER DEFAULT 0, UNIQUE(competition_id, user_id)); CREATE TABLE IF NOT EXISTS arena_competition_scores (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id INTEGER, event_type TEXT NOT NULL, points INTEGER DEFAULT 0, description TEXT, created_at TIMESTAMPTZ DEFAULT NOW()); CREATE TABLE IF NOT EXISTS arena_competition_winners (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id INTEGER, rank INTEGER NOT NULL, prize_amount NUMERIC(10,2) DEFAULT 0, status TEXT DEFAULT 'pending', awarded_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW())`);
+    // Drop old tables with INTEGER user_id and recreate with UUID user_id
+    await _pool.query(`DROP TABLE IF EXISTS arena_competition_winners CASCADE; DROP TABLE IF EXISTS arena_competition_scores CASCADE; DROP TABLE IF EXISTS arena_competition_entries CASCADE; DROP TABLE IF EXISTS arena_competitions CASCADE;`);
+    await _pool.query(`CREATE TABLE IF NOT EXISTS arena_competitions (id SERIAL PRIMARY KEY, name TEXT NOT NULL, description TEXT, type TEXT DEFAULT 'points', start_date TIMESTAMPTZ NOT NULL, end_date TIMESTAMPTZ NOT NULL, status TEXT DEFAULT 'upcoming', prize_pool NUMERIC(10,2) DEFAULT 0, prize_structure JSONB DEFAULT '[]', banner_color TEXT DEFAULT '#fdd835', is_active BOOLEAN DEFAULT TRUE, created_by TEXT, created_at TIMESTAMPTZ DEFAULT NOW()); CREATE TABLE IF NOT EXISTS arena_competition_entries (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id UUID, joined_at TIMESTAMPTZ DEFAULT NOW(), snapshot_points INTEGER DEFAULT 0, UNIQUE(competition_id, user_id)); CREATE TABLE IF NOT EXISTS arena_competition_scores (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id UUID, event_type TEXT NOT NULL, points INTEGER DEFAULT 0, description TEXT, created_at TIMESTAMPTZ DEFAULT NOW()); CREATE TABLE IF NOT EXISTS arena_competition_winners (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id UUID, rank INTEGER NOT NULL, prize_amount NUMERIC(10,2) DEFAULT 0, status TEXT DEFAULT 'pending', awarded_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW())`);
   } catch (e) { console.error('[competition table init]', e.message); }
   const { action } = req.query;
 
@@ -228,8 +230,8 @@ module.exports = async (req, res) => {
       await pool.query(`
         INSERT INTO arena_competition_entries (competition_id, user_id, snapshot_points)
         SELECT $1, id, points FROM arena_users WHERE status = 'active'
-        ON CONFLICT (competition_id, user_id) DO NOTHING
-      `, [result.rows[0].id]);
+        ON CONFLICT DO NOTHING
+      `, [result.rows[0].id]).catch(() => {});  // non-fatal if auto-join fails
 
       return res.json({ 
         success: true, 

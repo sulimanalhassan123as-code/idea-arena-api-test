@@ -2,6 +2,7 @@ const { getPool } = require('../_lib/db');
 const { signToken, comparePassword, getAuthUser } = require('../_lib/auth');
 const { applyCors } = require('../_lib/cors');
 const { ensureAdsTable } = require('../_lib/ads');
+const { ensureSchema } = require('../_lib/migrate');
 
 
 // Send Telegram notification (must be awaited on serverless)
@@ -22,6 +23,10 @@ module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
   const action = req.query.action;
   const method = req.method;
+
+  // Auto-migrate DB schema on cold start (ensures rank_override column exists)
+  const pool = getPool();
+  await ensureSchema(pool).catch(() => {});
   
   // Login (no auth required)
   if (action === 'login' && method === 'POST') {
@@ -57,7 +62,6 @@ module.exports = async (req, res) => {
   // All other admin endpoints require admin auth
   const admin = getAuthUser(req);
   if (!admin || admin.role !== 'admin') return res.status(403).json({ error: 'Admin access required' });
-  const pool = getPool();
   await ensureAdsTable(pool).catch(() => {});
   
   if (action === 'stats') {

@@ -7,14 +7,14 @@ module.exports = async (req, res) => {
   // Directly ensure competition tables exist (no FK constraints to avoid issues)
   const _pool = getPool();
   const _tables = [
-    'CREATE TABLE IF NOT EXISTS arena_competitions (id SERIAL PRIMARY KEY, name TEXT NOT NULL, description TEXT, type TEXT DEFAULT 'points', start_date TIMESTAMPTZ NOT NULL, end_date TIMESTAMPTZ NOT NULL, status TEXT DEFAULT 'upcoming', prize_pool NUMERIC(10,2) DEFAULT 0, prize_structure JSONB DEFAULT '[]', banner_color TEXT DEFAULT '#fdd835', is_active BOOLEAN DEFAULT TRUE, created_by TEXT, created_at TIMESTAMPTZ DEFAULT NOW())',
-    'CREATE TABLE IF NOT EXISTS arena_competition_entries (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id INTEGER, joined_at TIMESTAMPTZ DEFAULT NOW(), snapshot_points INTEGER DEFAULT 0, UNIQUE(competition_id, user_id))',
-    'CREATE TABLE IF NOT EXISTS arena_competition_scores (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id INTEGER, event_type TEXT NOT NULL, points INTEGER DEFAULT 0, description TEXT, created_at TIMESTAMPTZ DEFAULT NOW())',
-    'CREATE TABLE IF NOT EXISTS arena_competition_winners (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id INTEGER, rank INTEGER NOT NULL, prize_amount NUMERIC(10,2) DEFAULT 0, status TEXT DEFAULT 'pending', awarded_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW())'
+    `CREATE TABLE IF NOT EXISTS arena_competitions (id SERIAL PRIMARY KEY, name TEXT NOT NULL, description TEXT, type TEXT DEFAULT 'points', start_date TIMESTAMPTZ NOT NULL, end_date TIMESTAMPTZ NOT NULL, status TEXT DEFAULT 'upcoming', prize_pool NUMERIC(10,2) DEFAULT 0, prize_structure JSONB DEFAULT '[]', banner_color TEXT DEFAULT '#fdd835', is_active BOOLEAN DEFAULT TRUE, created_by TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`,
+    `CREATE TABLE IF NOT EXISTS arena_competition_entries (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id INTEGER, joined_at TIMESTAMPTZ DEFAULT NOW(), snapshot_points INTEGER DEFAULT 0, UNIQUE(competition_id, user_id))`,
+    `CREATE TABLE IF NOT EXISTS arena_competition_scores (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id INTEGER, event_type TEXT NOT NULL, points INTEGER DEFAULT 0, description TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`,
+    `CREATE TABLE IF NOT EXISTS arena_competition_winners (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id INTEGER, rank INTEGER NOT NULL, prize_amount NUMERIC(10,2) DEFAULT 0, status TEXT DEFAULT 'pending', awarded_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW())`
   ];
   for (const sql of _tables) {
     try { await _pool.query(sql); } 
-    catch (e) { console.error('[competition table init]', e.message, sql.substring(0, 60)); }
+    catch (e) { console.error('[competition table init]', e.message); }
   }
   await ensureSchema(_pool);
   const { action } = req.query;

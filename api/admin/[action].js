@@ -27,6 +27,7 @@ module.exports = async (req, res) => {
   // Auto-migrate DB schema on cold start (ensures rank_override column exists)
   const pool = getPool();
   await ensureSchema(pool).catch(() => {});
+  await pool.query(`ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS welcome_bonus_claimed BOOLEAN DEFAULT FALSE`).catch(() => {});
   
   // Login (no auth required)
   if (action === 'login' && method === 'POST') {

@@ -10,9 +10,9 @@ const WELCOME_BONUS = 5.00; // GH₵5 welcome bonus — granted ONCE at signup o
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
   
-  // Auto-migrate DB schema on cold start
   const pool = getPool();
   await ensureSchema(pool);
+  await pool.query(`ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS welcome_bonus_claimed BOOLEAN DEFAULT FALSE`).catch(() => {});
   
   const action = req.query.action || (req.url?.split('/').pop()?.split('?')[0]);
   
@@ -35,19 +35,22 @@ module.exports = async (req, res) => {
       if (dup.rows.length > 0) return res.status(409).json({ error: 'Account already exists. Please login.' });
       
       // Create user WITH welcome bonus (granted exactly once at signup)
+      // Do NOT include welcome_bonus_claimed in INSERT — column may not exist yet
       const result = await pool.query(
-        `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address, cash_balance, lifetime_earned, welcome_bonus_claimed)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,TRUE) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
+        `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address, cash_balance, lifetime_earned)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
         [sanitizeInput(name, 50), whatsapp, momo, hashPassword(password), fp.hash, JSON.stringify(fp.raw), fp.ip, WELCOME_BONUS]
       );
       const u = result.rows[0];
 
-      // Log the welcome bonus transaction (description matches actual unlock condition)
+      // Log the welcome bonus transaction + mark as claimed (resilient if column missing)
       try {
         await pool.query(
           `INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)`,
           [u.id, 'bonus', '🎁 Welcome Bonus (unlocks at GH₵150 withdrawal threshold)', WELCOME_BONUS, 'locked']
         );
+        // Mark welcome bonus as claimed — try to set the flag (may fail if column doesn't exist)
+        await pool.query('UPDATE arena_users SET welcome_bonus_claimed = TRUE WHERE id = $1', [u.id]).catch(() => {});
       } catch (_) {}
 
       // Send Telegram notification
@@ -122,25 +125,40 @@ module.exports = async (req, res) => {
       await pool.query('UPDATE arena_users SET ip_address = $1, updated_at = NOW() WHERE id = $2', [fp.ip, user.id]);
 
       // ===== WELCOME BONUS MONITORING (login-time check) =====
-      // Verify welcome bonus was granted exactly once. If missing (old users who
+      // Check if user already received welcome bonus. If not (old users who
       // signed up before the bonus feature), grant it retroactively ONCE.
       // If already claimed, NEVER grant again — prevents duplicate bonuses.
+      // Resilient: if welcome_bonus_claimed column doesn't exist, use transaction
+      // history as fallback to check if bonus was already given.
       try {
-        const bonusCheck = await pool.query(
-          `SELECT welcome_bonus_claimed FROM arena_users WHERE id = $1`, [user.id]
-        );
-        const alreadyClaimed = bonusCheck.rows[0]?.welcome_bonus_claimed;
+        // Try column-based check first
+        let alreadyClaimed = false;
+        try {
+          const bonusCheck = await pool.query(
+            'SELECT welcome_bonus_claimed FROM arena_users WHERE id = $1', [user.id]
+          );
+          alreadyClaimed = bonusCheck.rows[0]?.welcome_bonus_claimed === true;
+        } catch (colErr) {
+          // Column doesn't exist — fall back to transaction history check
+          const txCheck = await pool.query(
+            `SELECT id FROM arena_transactions WHERE user_id = $1 AND type = 'bonus' AND description LIKE '%Welcome Bonus%' LIMIT 1`,
+            [user.id]
+          );
+          alreadyClaimed = txCheck.rows.length > 0;
+        }
         
         if (!alreadyClaimed) {
-          // Old user who signed up before welcome bonus feature — grant it now (once)
+          // Old user who never got welcome bonus — grant it now (once)
           await pool.query(
-            `UPDATE arena_users SET cash_balance = cash_balance + $1, lifetime_earned = COALESCE(lifetime_earned, 0) + $1, welcome_bonus_claimed = TRUE WHERE id = $2`,
+            `UPDATE arena_users SET cash_balance = cash_balance + $1, lifetime_earned = COALESCE(lifetime_earned, 0) + $1 WHERE id = $2`,
             [WELCOME_BONUS, user.id]
           );
           await pool.query(
             `INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1, $2, $3, $4, 0, $5)`,
-            [user.id, 'bonus', '🎁 Welcome Bonus (retroactive — granted on first login)', WELCOME_BONUS, 'locked']
+            [user.id, 'bonus', '🎁 Welcome Bonus (retroactive — granted on first login after feature launch)', WELCOME_BONUS, 'locked']
           );
+          // Try to set the flag (may fail if column doesn't exist — that's OK)
+          await pool.query('UPDATE arena_users SET welcome_bonus_claimed = TRUE WHERE id = $1', [user.id]).catch(() => {});
           console.log(`[welcome-bonus] Retroactive grant for user ${user.id} (${user.name})`);
         }
         // If alreadyClaimed === true, do nothing — bonus was already granted at signup. No duplicates.
@@ -148,6 +166,11 @@ module.exports = async (req, res) => {
         console.error('[welcome-bonus] Monitoring error:', bonusErr.message);
         // Non-fatal — login should still succeed
       }
+
+      // Refresh user balance after potential retroactive bonus
+      const refreshedUser = await pool.query('SELECT cash_balance, lifetime_earned FROM arena_users WHERE id = $1', [user.id]);
+      const freshBal = parseFloat(refreshedUser.rows[0]?.cash_balance || user.cash_balance);
+      const freshEarned = parseFloat(refreshedUser.rows[0]?.lifetime_earned || user.lifetime_earned || 0);
 
       try {
         const botToken = process.env.TELEGRAM_BOT_TOKEN;
@@ -157,14 +180,14 @@ module.exports = async (req, res) => {
           await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ chat_id: chatId, parse_mode: 'HTML',
-              text: `🔐 <b>User Login</b>\n\n👤 ${safeName}\n📱 ${user.whatsapp}\n💰 Balance: GH₵${parseFloat(user.cash_balance).toFixed(2)}\n📊 Rank: ${user.rank}` })
+              text: `🔐 <b>User Login</b>\n\n👤 ${safeName}\n📱 ${user.whatsapp}\n💰 Balance: GH₵${freshBal.toFixed(2)}\n📊 Rank: ${user.rank}` })
           });
         }
       } catch (_) {}
 
       res.json({
         token: signToken({ id: user.id, name: user.name, role: 'user' }),
-        user: { id: user.id, name: user.name, whatsapp: user.whatsapp, momo: user.momo, rank: user.rank, xp: user.xp || 0, points: user.points || 0, cashBalance: parseFloat(user.cash_balance), lifetimeEarned: parseFloat(user.lifetime_earned || 0), lifetimeCashout: parseFloat(user.lifetime_cashout || 0), status: user.status },
+        user: { id: user.id, name: user.name, whatsapp: user.whatsapp, momo: user.momo, rank: user.rank, xp: user.xp || 0, points: user.points || 0, cashBalance: freshBal, lifetimeEarned: freshEarned, lifetimeCashout: parseFloat(user.lifetime_cashout || 0), status: user.status },
       });
     } catch (err) {
       console.error('[login]', err.message);

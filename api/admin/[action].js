@@ -525,8 +525,6 @@ module.exports = async (req, res) => {
     } catch (err) { return res.status(500).json({ error: err.message }); }
   }
 
-  res.status(404).json({ error: 'Unknown admin endpoint' });
-
   // ── Premium upgrade approval ─────────────────────────────────────────────
   if (action === 'approve-premium' && req.method === 'POST') {
     const { userId } = req.body || {};
@@ -559,4 +557,6 @@ module.exports = async (req, res) => {
       return res.json({ success: true, message: 'Premium revoked.' });
     } catch (err) { return res.status(500).json({ error: 'Server error' }); }
   }
+
+  res.status(404).json({ error: 'Unknown admin endpoint' });
 };

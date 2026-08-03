@@ -34,7 +34,7 @@ module.exports = async (req, res) => {
       return res.json({ competitions });
     } catch (err) {
       console.error('[competition/list] error:', err.message);
-      return res.status(500).json({ error: 'Server error' });
+      return res.status(500).json({ error: err.message, detail: err.stack ? err.stack.split('\n').slice(0,3).join(' ') : '' });
     }
   }
 
@@ -126,7 +126,7 @@ module.exports = async (req, res) => {
       });
     } catch (err) {
       console.error('[competition/leaderboard] error:', err.message);
-      return res.status(500).json({ error: 'Server error' });
+      return res.status(500).json({ error: err.message, detail: err.stack ? err.stack.split('\n').slice(0,3).join(' ') : '' });
     }
   }
 
@@ -151,7 +151,7 @@ module.exports = async (req, res) => {
       return res.json({ success: true, message: 'Joined competition!' });
     } catch (err) {
       console.error('[competition/join] error:', err.message);
-      return res.status(500).json({ error: 'Server error' });
+      return res.status(500).json({ error: err.message, detail: err.stack ? err.stack.split('\n').slice(0,3).join(' ') : '' });
     }
   }
 
@@ -184,7 +184,7 @@ module.exports = async (req, res) => {
       })) });
     } catch (err) {
       console.error('[competition/my-stats] error:', err.message);
-      return res.status(500).json({ error: 'Server error' });
+      return res.status(500).json({ error: err.message, detail: err.stack ? err.stack.split('\n').slice(0,3).join(' ') : '' });
     }
   }
 
@@ -239,7 +239,7 @@ module.exports = async (req, res) => {
       });
     } catch (err) {
       console.error('[competition/admin-create] error:', err.message);
-      return res.status(500).json({ error: 'Server error' });
+      return res.status(500).json({ error: err.message, detail: err.stack ? err.stack.split('\n').slice(0,3).join(' ') : '' });
     }
   }
 
@@ -270,7 +270,7 @@ module.exports = async (req, res) => {
       })) });
     } catch (err) {
       console.error('[competition/admin-list] error:', err.message);
-      return res.status(500).json({ error: 'Server error' });
+      return res.status(500).json({ error: err.message, detail: err.stack ? err.stack.split('\n').slice(0,3).join(' ') : '' });
     }
   }
 
@@ -324,7 +324,7 @@ module.exports = async (req, res) => {
       return res.json({ success: true, message: 'Competition ended' });
     } catch (err) {
       console.error('[competition/admin-end] error:', err.message);
-      return res.status(500).json({ error: 'Server error' });
+      return res.status(500).json({ error: err.message, detail: err.stack ? err.stack.split('\n').slice(0,3).join(' ') : '' });
     }
   }
 
@@ -339,7 +339,7 @@ module.exports = async (req, res) => {
       return res.json({ success: true, message: 'Competition deleted' });
     } catch (err) {
       console.error('[competition/admin-delete] error:', err.message);
-      return res.status(500).json({ error: 'Server error' });
+      return res.status(500).json({ error: err.message, detail: err.stack ? err.stack.split('\n').slice(0,3).join(' ') : '' });
     }
   }
 

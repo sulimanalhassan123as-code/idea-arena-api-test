@@ -5,7 +5,7 @@ const { checkLoginRateLimit, sanitizeInput } = require('../_lib/security');
 const { isBotRequest, checkSignupRateLimit, getClientIp } = require('../_lib/botprotection');
 const { ensureSchema } = require('../_lib/migrate');
 
-const WELCOME_BONUS = 5.00; // GH₵5 welcome bonus — locked until withdrawal conditions met
+const WELCOME_BONUS = 5.00; // GH₵5 welcome bonus — granted ONCE at signup only, never at login
 
 module.exports = async (req, res) => {
   if (applyCors(req, res)) return;
@@ -34,22 +34,23 @@ module.exports = async (req, res) => {
       const dup = await pool.query('SELECT id FROM arena_users WHERE fingerprint_hash = $1 OR whatsapp = $2 OR momo = $3', [fp.hash, whatsapp, momo]);
       if (dup.rows.length > 0) return res.status(409).json({ error: 'Account already exists. Please login.' });
       
+      // Create user WITH welcome bonus (granted exactly once at signup)
       const result = await pool.query(
-        `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address, cash_balance, lifetime_earned)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
+        `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address, cash_balance, lifetime_earned, welcome_bonus_claimed)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,TRUE) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
         [sanitizeInput(name, 50), whatsapp, momo, hashPassword(password), fp.hash, JSON.stringify(fp.raw), fp.ip, WELCOME_BONUS]
       );
       const u = result.rows[0];
 
+      // Log the welcome bonus transaction (description matches actual unlock condition)
       try {
         await pool.query(
           `INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)`,
-          [u.id, 'bonus', '🎁 Welcome Bonus (unlocks after 3 approved ideas + 7 days)', WELCOME_BONUS, 'locked']
+          [u.id, 'bonus', '🎁 Welcome Bonus (unlocks at GH₵150 withdrawal threshold)', WELCOME_BONUS, 'locked']
         );
-        // Mark welcome bonus as claimed to prevent duplicates
-        await pool.query('UPDATE arena_users SET welcome_bonus_claimed = TRUE WHERE id = $1', [u.id]);
       } catch (_) {}
 
+      // Send Telegram notification
       try {
         const botToken = process.env.TELEGRAM_BOT_TOKEN;
         const chatId = process.env.TELEGRAM_CHAT_ID;
@@ -67,24 +68,12 @@ module.exports = async (req, res) => {
       const referralCode = req.body.referralCode;
       if (referralCode && typeof referralCode === 'string' && referralCode.length <= 20) {
         try {
-          // Ensure referral tables exist
-          await pool.query(`CREATE TABLE IF NOT EXISTS arena_referrals (
-            id SERIAL PRIMARY KEY,
-            referrer_id INTEGER NOT NULL,
-            referred_id INTEGER NOT NULL,
-            reward_given BOOLEAN DEFAULT false,
-            created_at TIMESTAMPTZ DEFAULT NOW()
-          )`);
           const referrer = await pool.query('SELECT id FROM arena_users WHERE referral_code = $1', [referralCode]);
           if (referrer.rows.length > 0 && referrer.rows[0].id !== u.id) {
             const referrerId = referrer.rows[0].id;
-            // Link referral
             await pool.query('UPDATE arena_users SET referred_by = $1 WHERE id = $2', [referrerId, u.id]);
-            // Create referral record
             await pool.query('INSERT INTO arena_referrals (referrer_id, referred_id, reward_given) VALUES ($1, $2, true)', [referrerId, u.id]);
-            // Reward referrer GH₵2
             await pool.query('UPDATE arena_users SET cash_balance = cash_balance + $1, lifetime_earned = COALESCE(lifetime_earned, 0) + $1, points = points + 20 WHERE id = $2', [2.00, referrerId]);
-            // Log transaction for referrer
             await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1, $2, $3, $4, 20, $5)', [referrerId, 'referral', 'Referral bonus - new user signup', 2.00, 'completed']);
           }
         } catch (refErr) { console.error('Referral error:', refErr.message); }
@@ -132,6 +121,34 @@ module.exports = async (req, res) => {
       const fp = extractFingerprint(req);
       await pool.query('UPDATE arena_users SET ip_address = $1, updated_at = NOW() WHERE id = $2', [fp.ip, user.id]);
 
+      // ===== WELCOME BONUS MONITORING (login-time check) =====
+      // Verify welcome bonus was granted exactly once. If missing (old users who
+      // signed up before the bonus feature), grant it retroactively ONCE.
+      // If already claimed, NEVER grant again — prevents duplicate bonuses.
+      try {
+        const bonusCheck = await pool.query(
+          `SELECT welcome_bonus_claimed FROM arena_users WHERE id = $1`, [user.id]
+        );
+        const alreadyClaimed = bonusCheck.rows[0]?.welcome_bonus_claimed;
+        
+        if (!alreadyClaimed) {
+          // Old user who signed up before welcome bonus feature — grant it now (once)
+          await pool.query(
+            `UPDATE arena_users SET cash_balance = cash_balance + $1, lifetime_earned = COALESCE(lifetime_earned, 0) + $1, welcome_bonus_claimed = TRUE WHERE id = $2`,
+            [WELCOME_BONUS, user.id]
+          );
+          await pool.query(
+            `INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1, $2, $3, $4, 0, $5)`,
+            [user.id, 'bonus', '🎁 Welcome Bonus (retroactive — granted on first login)', WELCOME_BONUS, 'locked']
+          );
+          console.log(`[welcome-bonus] Retroactive grant for user ${user.id} (${user.name})`);
+        }
+        // If alreadyClaimed === true, do nothing — bonus was already granted at signup. No duplicates.
+      } catch (bonusErr) {
+        console.error('[welcome-bonus] Monitoring error:', bonusErr.message);
+        // Non-fatal — login should still succeed
+      }
+
       try {
         const botToken = process.env.TELEGRAM_BOT_TOKEN;
         const chatId = process.env.TELEGRAM_CHAT_ID;
@@ -168,19 +185,5 @@ module.exports = async (req, res) => {
     return;
   }
   
-  if (action === 'set-new-password' && req.method === 'POST') {
-    try {
-      const { userId, newPassword } = req.body;
-      if (!userId || !newPassword || newPassword.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
-      const bcrypt = require('bcryptjs');
-      const check = await pool.query('SELECT id, must_reset_password FROM arena_users WHERE id = $1', [userId]);
-      if (check.rows.length === 0) return res.status(404).json({ error: 'User not found' });
-      if (!check.rows[0].must_reset_password) return res.status(403).json({ error: 'No password reset pending for this account' });
-      const hash = bcrypt.hashSync(newPassword, 10);
-      await pool.query('UPDATE arena_users SET password_hash = $1, must_reset_password = FALSE WHERE id = $2', [hash, userId]);
-      return res.json({ success: true, message: 'Password updated — you can now log in' });
-    } catch (err) { return res.status(500).json({ error: err.message }); }
-  }
-
   res.status(404).json({ error: 'Unknown auth endpoint' });
 };

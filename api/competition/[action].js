@@ -4,7 +4,15 @@ const { ensureSchema } = require('../_lib/migrate');
 const { getAuthUser, getAdminUser } = require('../_lib/auth');
 
 module.exports = async (req, res) => {
-  await ensureSchema(getPool());
+  // Directly ensure competition tables exist (bypass migration if it failed)
+  const _pool = getPool();
+  try {
+    await _pool.query(`CREATE TABLE IF NOT EXISTS arena_competitions (id SERIAL PRIMARY KEY, name TEXT NOT NULL, description TEXT, type TEXT DEFAULT 'points', start_date TIMESTAMPTZ NOT NULL, end_date TIMESTAMPTZ NOT NULL, status TEXT DEFAULT 'upcoming', prize_pool NUMERIC(10,2) DEFAULT 0, prize_structure JSONB DEFAULT '[]', banner_color TEXT DEFAULT '#fdd835', is_active BOOLEAN DEFAULT TRUE, created_by TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
+    await _pool.query(`CREATE TABLE IF NOT EXISTS arena_competition_entries (id SERIAL PRIMARY KEY, competition_id INTEGER REFERENCES arena_competitions(id) ON DELETE CASCADE, user_id INTEGER REFERENCES arena_users(id) ON DELETE CASCADE, joined_at TIMESTAMPTZ DEFAULT NOW(), snapshot_points INTEGER DEFAULT 0, UNIQUE(competition_id, user_id))`);
+    await _pool.query(`CREATE TABLE IF NOT EXISTS arena_competition_scores (id SERIAL PRIMARY KEY, competition_id INTEGER REFERENCES arena_competitions(id) ON DELETE CASCADE, user_id INTEGER REFERENCES arena_users(id) ON DELETE CASCADE, event_type TEXT NOT NULL, points INTEGER DEFAULT 0, description TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
+    await _pool.query(`CREATE TABLE IF NOT EXISTS arena_competition_winners (id SERIAL PRIMARY KEY, competition_id INTEGER REFERENCES arena_competitions(id) ON DELETE CASCADE, user_id INTEGER REFERENCES arena_users(id) ON DELETE CASCADE, rank INTEGER NOT NULL, prize_amount NUMERIC(10,2) DEFAULT 0, status TEXT DEFAULT 'pending', awarded_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW())`);
+  } catch (e) { console.error('[competition table init]', e.message); }
+  await ensureSchema(_pool);
   const { action } = req.query;
 
   // ===== PUBLIC: Get active competitions =====

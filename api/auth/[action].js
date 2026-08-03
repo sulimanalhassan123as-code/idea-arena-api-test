@@ -46,6 +46,8 @@ module.exports = async (req, res) => {
           `INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)`,
           [u.id, 'bonus', '🎁 Welcome Bonus (unlocks after 3 approved ideas + 7 days)', WELCOME_BONUS, 'locked']
         );
+        // Mark welcome bonus as claimed to prevent duplicates
+        await pool.query('UPDATE arena_users SET welcome_bonus_claimed = TRUE WHERE id = $1', [u.id]);
       } catch (_) {}
 
       try {

@@ -75,7 +75,9 @@ module.exports = async (req, res) => {
       // Check daily login bonus
       const lastLogin = await pool.query('SELECT last_login_date FROM arena_users WHERE id = $1', [user.id]);
       const todayDate = new Date().toISOString().split('T')[0];
-      const canClaimLogin = lastLogin.rows[0]?.last_login_date !== todayDate;
+      const lastLoginDate = lastLogin.rows[0]?.last_login_date;
+      const lastLoginStr = lastLoginDate ? new Date(lastLoginDate).toISOString().split('T')[0] : null;
+      const canClaimLogin = lastLoginStr !== todayDate;
       
       // Get today's completed tasks
       const completed = await pool.query(
@@ -106,7 +108,7 @@ module.exports = async (req, res) => {
         completedToday: 0,
         dailyLimits: DAILY_LIMITS,
         isPremium: false,
-        canClaimLogin: true,
+        canClaimLogin: false,
         loginReward: REWARDS.daily_login,
         premiumMultiplier: 1,
       });
@@ -199,7 +201,20 @@ module.exports = async (req, res) => {
       const u = await pool.query('SELECT last_login_date, is_premium, daily_login_streak FROM arena_users WHERE id = $1', [user.id]);
       if (u.rows.length === 0) return res.status(404).json({ error: 'User not found' });
       
-      if (u.rows[0].last_login_date === today) {
+      const lastDate = u.rows[0].last_login_date;
+      const lastDateStr = lastDate ? new Date(lastDate).toISOString().split('T')[0] : null;
+      if (lastDateStr === today) {
+        return res.status(409).json({ error: 'Already claimed today!' });
+      }
+      
+      // Secondary dedup check — verify no daily_login entry exists for today
+      const alreadyClaimed = await pool.query(
+        `SELECT id FROM arena_earn_log WHERE user_id = $1 AND task_type = 'daily_login' AND task_id = $2`,
+        [user.id, 'login_' + today]
+      ).catch(() => ({ rows: [] }));
+      if (alreadyClaimed.rows.length > 0) {
+        // Fix the last_login_date too in case it's stale
+        await pool.query('UPDATE arena_users SET last_login_date = CURRENT_DATE WHERE id = $1', [user.id]).catch(() => {});
         return res.status(409).json({ error: 'Already claimed today!' });
       }
 

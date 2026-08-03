@@ -2,8 +2,10 @@
 const { getPool } = require('../_lib/db');
 const { ensureSchema } = require('../_lib/migrate');
 const { getAuthUser, getAdminUser } = require('../_lib/auth');
+const { applyCors } = require('../_lib/cors');
 
 module.exports = async (req, res) => {
+  if (applyCors(req, res)) return;
   // Ensure competition tables exist with UUID user_id (run once per cold start)
   if (!global._competitionTablesReady) {
     global._competitionTablesReady = true;

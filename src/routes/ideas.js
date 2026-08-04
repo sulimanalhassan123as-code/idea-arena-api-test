@@ -54,14 +54,14 @@ router.post('/submit', authenticateToken, submitLimiter, async (req, res) => {
       
       // Increment offenses and suspend
       await pool.query(
-        'UPDATE arena_users SET offenses = offenses + 1, status = $1, suspended_until = $2 WHERE id = $3',
+        'UPDATE test_arena_users SET offenses = offenses + 1, status = $1, suspended_until = $2 WHERE id = $3',
         ['suspended', suspendedUntil, userId]
       );
     }
     
     // Save idea
     const result = await pool.query(
-      `INSERT INTO arena_ideas 
+      `INSERT INTO test_arena_ideas 
        (user_id, category, problem, solution, revenue, cost, ai_score, ai_detection, detection_confidence, 
         originality, clarity, feasibility, income_potential, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) 
@@ -74,7 +74,7 @@ router.post('/submit', authenticateToken, submitLimiter, async (req, res) => {
     
     // Increment daily submission count
     await pool.query(
-      'UPDATE arena_users SET submissions_today = submissions_today + 1, last_submission_date = CURRENT_DATE WHERE id = $1',
+      'UPDATE test_arena_users SET submissions_today = submissions_today + 1, last_submission_date = CURRENT_DATE WHERE id = $1',
       [userId]
     );
     
@@ -106,7 +106,7 @@ router.get('/my', authenticateToken, async (req, res) => {
       `SELECT id, category, problem, solution, ai_score, ai_detection, detection_confidence,
               originality, clarity, feasibility, income_potential, status, points_awarded, cash_awarded,
               submitted_at, reviewed_at
-       FROM arena_ideas WHERE user_id = $1 ORDER BY submitted_at DESC`,
+       FROM test_arena_ideas WHERE user_id = $1 ORDER BY submitted_at DESC`,
       [req.user.id]
     );
     
@@ -137,7 +137,7 @@ router.get('/my', authenticateToken, async (req, res) => {
 // Get reward tiers
 router.get('/tiers', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM arena_reward_tiers ORDER BY sort_order');
+    const result = await pool.query('SELECT * FROM test_arena_reward_tiers ORDER BY sort_order');
     res.json(result.rows.map(t => ({
       id: t.id,
       label: t.label,

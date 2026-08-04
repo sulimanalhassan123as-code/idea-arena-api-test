@@ -15,7 +15,7 @@ router.post('/login', authLimiter, async (req, res) => {
     
     if (!username || !password) return res.status(400).json({ error: 'Credentials required' });
     
-    const result = await pool.query('SELECT * FROM arena_admins WHERE username = $1', [username]);
+    const result = await pool.query('SELECT * FROM test_arena_admins WHERE username = $1', [username]);
     
     if (result.rows.length === 0) return res.status(401).json({ error: 'Invalid credentials' });
     
@@ -40,17 +40,17 @@ router.post('/login', authLimiter, async (req, res) => {
 router.get('/stats', authenticateAdmin, async (req, res) => {
   try {
     const [users, ideas, pending, payouts, flagged, suspended, paidOut] = await Promise.all([
-      pool.query('SELECT COUNT(*) as count FROM arena_users'),
-      pool.query('SELECT COUNT(*) as count FROM arena_ideas'),
-      pool.query("SELECT COUNT(*) as count FROM arena_ideas WHERE status = 'pending'"),
-      pool.query("SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total FROM arena_payouts WHERE status = 'pending'"),
-      pool.query("SELECT COUNT(*) as count FROM arena_ideas WHERE ai_detection = 'ai'"),
-      pool.query("SELECT COUNT(*) as count FROM arena_users WHERE status = 'suspended'"),
-      pool.query("SELECT COALESCE(SUM(amount), 0) as total FROM arena_payouts WHERE status = 'paid'"),
+      pool.query('SELECT COUNT(*) as count FROM test_arena_users'),
+      pool.query('SELECT COUNT(*) as count FROM test_arena_ideas'),
+      pool.query("SELECT COUNT(*) as count FROM test_arena_ideas WHERE status = 'pending'"),
+      pool.query("SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total FROM test_arena_payouts WHERE status = 'pending'"),
+      pool.query("SELECT COUNT(*) as count FROM test_arena_ideas WHERE ai_detection = 'ai'"),
+      pool.query("SELECT COUNT(*) as count FROM test_arena_users WHERE status = 'suspended'"),
+      pool.query("SELECT COALESCE(SUM(amount), 0) as total FROM test_arena_payouts WHERE status = 'paid'"),
     ]);
     
     const activeToday = await pool.query(
-      "SELECT COUNT(*) as count FROM arena_users WHERE updated_at > NOW() - INTERVAL '24 hours'"
+      "SELECT COUNT(*) as count FROM test_arena_users WHERE updated_at > NOW() - INTERVAL '24 hours'"
     );
     
     res.json({
@@ -75,8 +75,8 @@ router.get('/ideas/pending', authenticateAdmin, async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT i.*, u.name as user_name, u.whatsapp as user_whatsapp
-       FROM arena_ideas i
-       JOIN arena_users u ON i.user_id = u.id
+       FROM test_arena_ideas i
+       JOIN test_arena_users u ON i.user_id = u.id
        WHERE i.status IN ('pending', 'flagged')
        ORDER BY i.submitted_at DESC`
     );
@@ -110,7 +110,7 @@ router.post('/ideas/:id/approve', authenticateAdmin, async (req, res) => {
     
     // Update idea
     const ideaResult = await pool.query(
-      `UPDATE arena_ideas 
+      `UPDATE test_arena_ideas 
        SET status = 'approved', points_awarded = $1, cash_awarded = $2, reviewed_at = NOW(), reviewed_by = $3
        WHERE id = $4 RETURNING user_id`,
       [points, cash, req.admin.username, id]
@@ -122,7 +122,7 @@ router.post('/ideas/:id/approve', authenticateAdmin, async (req, res) => {
     
     // Update user: add points, cash, XP, lifetime earnings
     await pool.query(
-      `UPDATE arena_users 
+      `UPDATE test_arena_users 
        SET points = points + $1, 
            cash_balance = cash_balance + $2, 
            lifetime_earned = lifetime_earned + $2,
@@ -133,7 +133,7 @@ router.post('/ideas/:id/approve', authenticateAdmin, async (req, res) => {
     
     // Create transaction
     await pool.query(
-      `INSERT INTO arena_transactions (user_id, type, description, amount, points, status)
+      `INSERT INTO test_arena_transactions (user_id, type, description, amount, points, status)
        VALUES ($1, 'earn', $2, $3, $4, 'paid')`,
       [userId, 'Idea approved reward', cash, points]
     );
@@ -154,7 +154,7 @@ router.post('/ideas/:id/reject', authenticateAdmin, async (req, res) => {
     const { id } = req.params;
     
     await pool.query(
-      `UPDATE arena_ideas SET status = 'rejected', reviewed_at = NOW(), reviewed_by = $1 WHERE id = $2`,
+      `UPDATE test_arena_ideas SET status = 'rejected', reviewed_at = NOW(), reviewed_by = $1 WHERE id = $2`,
       [req.admin.username, id]
     );
     
@@ -170,8 +170,8 @@ router.get('/users', authenticateAdmin, async (req, res) => {
     const result = await pool.query(
       `SELECT id, name, whatsapp, momo, rank, points, cash_balance, lifetime_earned, 
               status, offenses, suspended_until, ip_address, device_info, created_at,
-              (SELECT COUNT(*) FROM arena_ideas WHERE user_id = arena_users.id) as idea_count
-       FROM arena_users ORDER BY created_at DESC`
+              (SELECT COUNT(*) FROM test_arena_ideas WHERE user_id = test_arena_users.id) as idea_count
+       FROM test_arena_users ORDER BY created_at DESC`
     );
     
     res.json(result.rows.map(u => ({
@@ -206,7 +206,7 @@ router.post('/users/:id/suspend', authenticateAdmin, async (req, res) => {
     const until = new Date(Date.now() + suspendHours * 60 * 60 * 1000);
     
     await pool.query(
-      'UPDATE arena_users SET status = $1, suspended_until = $2, offenses = offenses + 1 WHERE id = $3',
+      'UPDATE test_arena_users SET status = $1, suspended_until = $2, offenses = offenses + 1 WHERE id = $3',
       ['suspended', until, id]
     );
     
@@ -222,7 +222,7 @@ router.post('/users/:id/activate', authenticateAdmin, async (req, res) => {
     const { id } = req.params;
     
     await pool.query(
-      'UPDATE arena_users SET status = $1, suspended_until = NULL WHERE id = $2',
+      'UPDATE test_arena_users SET status = $1, suspended_until = NULL WHERE id = $2',
       ['active', id]
     );
     
@@ -241,8 +241,8 @@ router.get('/payouts', authenticateAdmin, async (req, res) => {
     
     const result = await pool.query(
       `SELECT p.*, u.name as user_name, u.whatsapp as user_whatsapp
-       FROM arena_payouts p
-       JOIN arena_users u ON p.user_id = u.id
+       FROM test_arena_payouts p
+       JOIN test_arena_users u ON p.user_id = u.id
        ${filter}
        ORDER BY p.requested_at DESC`,
       params
@@ -272,7 +272,7 @@ router.post('/payouts/:id/mark-paid', authenticateAdmin, async (req, res) => {
     
     // Update payout
     const payoutResult = await pool.query(
-      'UPDATE arena_payouts SET status = $1, paid_at = NOW() WHERE id = $2 RETURNING user_id, amount, momo_number',
+      'UPDATE test_arena_payouts SET status = $1, paid_at = NOW() WHERE id = $2 RETURNING user_id, amount, momo_number',
       ['paid', id]
     );
     
@@ -284,13 +284,13 @@ router.post('/payouts/:id/mark-paid', authenticateAdmin, async (req, res) => {
     
     // Update user lifetime cashout
     await pool.query(
-      'UPDATE arena_users SET lifetime_cashout = lifetime_cashout + $1 WHERE id = $2',
+      'UPDATE test_arena_users SET lifetime_cashout = lifetime_cashout + $1 WHERE id = $2',
       [amount, userId]
     );
     
     // Update transaction status
     await pool.query(
-      "UPDATE arena_transactions SET status = 'paid' WHERE user_id = $1 AND type = 'cashout' AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
+      "UPDATE test_arena_transactions SET status = 'paid' WHERE user_id = $1 AND type = 'cashout' AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
       [userId]
     );
     
@@ -310,14 +310,14 @@ router.post('/payouts/:id/mark-paid', authenticateAdmin, async (req, res) => {
 // Batch mark all pending as paid
 router.post('/payouts/mark-all-paid', authenticateAdmin, async (req, res) => {
   try {
-    const pending = await pool.query("SELECT id FROM arena_payouts WHERE status = 'pending'");
+    const pending = await pool.query("SELECT id FROM test_arena_payouts WHERE status = 'pending'");
     
     for (const p of pending.rows) {
-      await pool.query('UPDATE arena_payouts SET status = $1, paid_at = NOW() WHERE id = $2', ['paid', p.id]);
+      await pool.query('UPDATE test_arena_payouts SET status = $1, paid_at = NOW() WHERE id = $2', ['paid', p.id]);
       // Update each user
-      const payoutInfo = await pool.query('SELECT user_id, amount FROM arena_payouts WHERE id = $1', [p.id]);
+      const payoutInfo = await pool.query('SELECT user_id, amount FROM test_arena_payouts WHERE id = $1', [p.id]);
       if (payoutInfo.rows[0]) {
-        await pool.query('UPDATE arena_users SET lifetime_cashout = lifetime_cashout + $1 WHERE id = $2', [payoutInfo.rows[0].amount, payoutInfo.rows[0].user_id]);
+        await pool.query('UPDATE test_arena_users SET lifetime_cashout = lifetime_cashout + $1 WHERE id = $2', [payoutInfo.rows[0].amount, payoutInfo.rows[0].user_id]);
       }
     }
     
@@ -329,7 +329,7 @@ router.post('/payouts/mark-all-paid', authenticateAdmin, async (req, res) => {
 
 // Helper: update rank based on XP (respects manual rank_override)
 async function updateRank(pool, userId) {
-  const result = await pool.query('SELECT xp, rank, rank_override FROM arena_users WHERE id = $1', [userId]);
+  const result = await pool.query('SELECT xp, rank, rank_override FROM test_arena_users WHERE id = $1', [userId]);
   if (result.rows.length === 0) return;
   
   const { xp, rank_override } = result.rows[0];
@@ -342,7 +342,7 @@ async function updateRank(pool, userId) {
   else if (xp >= 5000) rank = 'Gold';
   else if (xp >= 2000) rank = 'Silver';
   
-  await pool.query('UPDATE arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
+  await pool.query('UPDATE test_arena_users SET rank = $1 WHERE id = $2', [rank, userId]);
 }
 
 module.exports = router;

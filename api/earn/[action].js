@@ -69,11 +69,11 @@ module.exports = async (req, res) => {
       const today = new Date().toISOString().split('T')[0];
       
       // Get user premium status
-      const userRow = await pool.query('SELECT is_premium FROM arena_users WHERE id = $1', [user.id]);
+      const userRow = await pool.query('SELECT is_premium FROM test_arena_users WHERE id = $1', [user.id]);
       const isPremium = userRow.rows[0]?.is_premium || false;
       
       // Check daily login bonus
-      const lastLogin = await pool.query('SELECT last_login_date FROM arena_users WHERE id = $1', [user.id]);
+      const lastLogin = await pool.query('SELECT last_login_date FROM test_arena_users WHERE id = $1', [user.id]);
       const todayDate = new Date().toISOString().split('T')[0];
       const lastLoginDate = lastLogin.rows[0]?.last_login_date;
       const lastLoginStr = lastLoginDate ? new Date(lastLoginDate).toISOString().split('T')[0] : null;
@@ -81,7 +81,7 @@ module.exports = async (req, res) => {
       
       // Get today's completed tasks
       const completed = await pool.query(
-        `SELECT task_id, task_type FROM arena_earn_log WHERE user_id = $1 AND created_at >= $2`,
+        `SELECT task_id, task_type FROM test_arena_earn_log WHERE user_id = $1 AND created_at >= $2`,
         [user.id, today]
       ).catch(() => ({ rows: [] }));
 
@@ -129,7 +129,7 @@ module.exports = async (req, res) => {
       const today = new Date().toISOString().split('T')[0];
       
       // Get premium status
-      const userRow = await pool.query('SELECT is_premium FROM arena_users WHERE id = $1', [user.id]);
+      const userRow = await pool.query('SELECT is_premium FROM test_arena_users WHERE id = $1', [user.id]);
       const isPremium = userRow.rows[0]?.is_premium || false;
       const multiplier = isPremium ? PREMIUM_MULTIPLIER : 1;
       const limits = isPremium ? PREMIUM_LIMITS : DAILY_LIMITS;
@@ -139,7 +139,7 @@ module.exports = async (req, res) => {
 
       // Check daily limit
       const todayCount = await pool.query(
-        `SELECT COUNT(*) FROM arena_earn_log WHERE user_id = $1 AND task_type = $2 AND created_at >= $3`,
+        `SELECT COUNT(*) FROM test_arena_earn_log WHERE user_id = $1 AND task_type = $2 AND created_at >= $3`,
         [user.id, taskType, today]
       ).catch(() => ({ rows: [{ count: 0 }] }));
 
@@ -149,7 +149,7 @@ module.exports = async (req, res) => {
 
       // Check if already completed today
       const alreadyDone = await pool.query(
-        `SELECT id FROM arena_earn_log WHERE user_id = $1 AND task_id = $2 AND created_at >= $3`,
+        `SELECT id FROM test_arena_earn_log WHERE user_id = $1 AND task_id = $2 AND created_at >= $3`,
         [user.id, taskId, today]
       ).catch(() => ({ rows: [] }));
 
@@ -159,21 +159,21 @@ module.exports = async (req, res) => {
 
       // Log the completion
       await pool.query(
-        `INSERT INTO arena_earn_log (user_id, task_id, task_type, reward, created_at) VALUES ($1, $2, $3, $4, NOW())`,
+        `INSERT INTO test_arena_earn_log (user_id, task_id, task_type, reward, created_at) VALUES ($1, $2, $3, $4, NOW())`,
         [user.id, taskId, taskType, reward]
       ).catch(async (e) => {
         if (e.code === '42P01' || e.message.includes('relation')) {
-          await pool.query(`CREATE TABLE IF NOT EXISTS arena_earn_log (
+          await pool.query(`CREATE TABLE IF NOT EXISTS test_arena_earn_log (
             id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, task_id VARCHAR(100) NOT NULL,
             task_type VARCHAR(20) NOT NULL, reward DECIMAL(10,2) NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW()
           )`);
-          await pool.query(`INSERT INTO arena_earn_log (user_id, task_id, task_type, reward, created_at) VALUES ($1, $2, $3, $4, NOW())`, [user.id, taskId, taskType, reward]);
+          await pool.query(`INSERT INTO test_arena_earn_log (user_id, task_id, task_type, reward, created_at) VALUES ($1, $2, $3, $4, NOW())`, [user.id, taskId, taskType, reward]);
         } else { throw e; }
       });
 
       // Credit the user
       await pool.query(
-        `UPDATE arena_users SET cash_balance = cash_balance + $2, lifetime_earned = COALESCE(lifetime_earned, 0) + $2, points = points + $3 WHERE id = $1`,
+        `UPDATE test_arena_users SET cash_balance = cash_balance + $2, lifetime_earned = COALESCE(lifetime_earned, 0) + $2, points = points + $3 WHERE id = $1`,
         [user.id, reward, Math.floor(reward * 10)]
       );
 
@@ -198,7 +198,7 @@ module.exports = async (req, res) => {
       const today = new Date().toISOString().split('T')[0];
       
       // Check if already claimed today
-      const u = await pool.query('SELECT last_login_date, is_premium, daily_login_streak FROM arena_users WHERE id = $1', [user.id]);
+      const u = await pool.query('SELECT last_login_date, is_premium, daily_login_streak FROM test_arena_users WHERE id = $1', [user.id]);
       if (u.rows.length === 0) return res.status(404).json({ error: 'User not found' });
       
       const lastDate = u.rows[0].last_login_date;
@@ -209,12 +209,12 @@ module.exports = async (req, res) => {
       
       // Secondary dedup check — verify no daily_login entry exists for today
       const alreadyClaimed = await pool.query(
-        `SELECT id FROM arena_earn_log WHERE user_id = $1 AND task_type = 'daily_login' AND task_id = $2`,
+        `SELECT id FROM test_arena_earn_log WHERE user_id = $1 AND task_type = 'daily_login' AND task_id = $2`,
         [user.id, 'login_' + today]
       ).catch(() => ({ rows: [] }));
       if (alreadyClaimed.rows.length > 0) {
         // Fix the last_login_date too in case it's stale
-        await pool.query('UPDATE arena_users SET last_login_date = CURRENT_DATE WHERE id = $1', [user.id]).catch(() => {});
+        await pool.query('UPDATE test_arena_users SET last_login_date = CURRENT_DATE WHERE id = $1', [user.id]).catch(() => {});
         return res.status(409).json({ error: 'Already claimed today!' });
       }
 
@@ -226,13 +226,13 @@ module.exports = async (req, res) => {
 
       // Update login date and streak
       await pool.query(
-        `UPDATE arena_users SET last_login_date = CURRENT_DATE, daily_login_streak = $2, cash_balance = cash_balance + $3, lifetime_earned = COALESCE(lifetime_earned, 0) + $3, points = points + $4 WHERE id = $1`,
+        `UPDATE test_arena_users SET last_login_date = CURRENT_DATE, daily_login_streak = $2, cash_balance = cash_balance + $3, lifetime_earned = COALESCE(lifetime_earned, 0) + $3, points = points + $4 WHERE id = $1`,
         [user.id, newStreak, reward, Math.floor(reward * 10)]
       );
 
       // Log it
       await pool.query(
-        `INSERT INTO arena_earn_log (user_id, task_id, task_type, reward, created_at) VALUES ($1, $2, 'daily_login', $3, NOW())`,
+        `INSERT INTO test_arena_earn_log (user_id, task_id, task_type, reward, created_at) VALUES ($1, $2, 'daily_login', $3, NOW())`,
         [user.id, 'login_' + today, reward]
       ).catch(() => {});
 

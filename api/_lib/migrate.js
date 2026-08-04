@@ -7,7 +7,7 @@ async function ensureSchema(pool) {
   try {
     // Create tables if they don't exist
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_admins (
+      CREATE TABLE IF NOT EXISTS test_arena_admins (
         id SERIAL PRIMARY KEY,
         username TEXT UNIQUE NOT NULL,
         password_hash TEXT NOT NULL,
@@ -16,7 +16,7 @@ async function ensureSchema(pool) {
     `);
 
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_users (
+      CREATE TABLE IF NOT EXISTS test_arena_users (
         id SERIAL PRIMARY KEY,
         name TEXT NOT NULL,
         whatsapp TEXT UNIQUE NOT NULL,
@@ -43,9 +43,9 @@ async function ensureSchema(pool) {
     `);
 
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_ideas (
+      CREATE TABLE IF NOT EXISTS test_arena_ideas (
         id SERIAL PRIMARY KEY,
-        user_id INTEGER REFERENCES arena_users(id),
+        user_id INTEGER REFERENCES test_arena_users(id),
         category TEXT NOT NULL,
         problem TEXT NOT NULL,
         solution TEXT NOT NULL,
@@ -64,9 +64,9 @@ async function ensureSchema(pool) {
     `);
 
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_transactions (
+      CREATE TABLE IF NOT EXISTS test_arena_transactions (
         id SERIAL PRIMARY KEY,
-        user_id INTEGER REFERENCES arena_users(id),
+        user_id INTEGER REFERENCES test_arena_users(id),
         type TEXT NOT NULL,
         description TEXT,
         amount NUMERIC(10,2) DEFAULT 0,
@@ -77,9 +77,9 @@ async function ensureSchema(pool) {
     `);
 
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_payouts (
+      CREATE TABLE IF NOT EXISTS test_arena_payouts (
         id SERIAL PRIMARY KEY,
-        user_id INTEGER REFERENCES arena_users(id),
+        user_id INTEGER REFERENCES test_arena_users(id),
         amount NUMERIC(10,2) NOT NULL,
         momo_number TEXT NOT NULL,
         network TEXT DEFAULT 'MTN',
@@ -90,7 +90,7 @@ async function ensureSchema(pool) {
     `);
 
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_announcements (
+      CREATE TABLE IF NOT EXISTS test_arena_announcements (
         id SERIAL PRIMARY KEY,
         title TEXT NOT NULL,
         body TEXT NOT NULL,
@@ -116,24 +116,24 @@ async function ensureSchema(pool) {
 
     // Add missing columns to existing tables (safe — ADD COLUMN IF NOT EXISTS)
     const alterCols = [
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS xp INTEGER DEFAULT 0`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS rank TEXT DEFAULT 'Bronze'`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS points INTEGER DEFAULT 0`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS lifetime_cashout NUMERIC(10,2) DEFAULT 0`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS must_reset_password BOOLEAN DEFAULT FALSE`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS max_submissions_daily INTEGER DEFAULT 3`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS offenses INTEGER DEFAULT 0`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS suspended_until TIMESTAMPTZ`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS fingerprint_hash TEXT`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS joined_at TIMESTAMPTZ DEFAULT NOW()`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS device_info TEXT`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS ip_address TEXT`,
-      `ALTER TABLE arena_ideas ADD COLUMN IF NOT EXISTS points_awarded INTEGER DEFAULT 0`,
-      `ALTER TABLE arena_ideas ADD COLUMN IF NOT EXISTS cash_awarded NUMERIC(10,2) DEFAULT 0`,
-      `ALTER TABLE arena_ideas ADD COLUMN IF NOT EXISTS ai_score NUMERIC(5,2)`,
-      `ALTER TABLE arena_ideas ADD COLUMN IF NOT EXISTS ai_detection TEXT DEFAULT 'human'`,
-      `ALTER TABLE arena_ideas ADD COLUMN IF NOT EXISTS detection_confidence NUMERIC(5,2)`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS xp INTEGER DEFAULT 0`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS rank TEXT DEFAULT 'Bronze'`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS points INTEGER DEFAULT 0`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS lifetime_cashout NUMERIC(10,2) DEFAULT 0`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS must_reset_password BOOLEAN DEFAULT FALSE`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS max_submissions_daily INTEGER DEFAULT 3`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS offenses INTEGER DEFAULT 0`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS suspended_until TIMESTAMPTZ`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS fingerprint_hash TEXT`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS joined_at TIMESTAMPTZ DEFAULT NOW()`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS device_info TEXT`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS ip_address TEXT`,
+      `ALTER TABLE test_arena_ideas ADD COLUMN IF NOT EXISTS points_awarded INTEGER DEFAULT 0`,
+      `ALTER TABLE test_arena_ideas ADD COLUMN IF NOT EXISTS cash_awarded NUMERIC(10,2) DEFAULT 0`,
+      `ALTER TABLE test_arena_ideas ADD COLUMN IF NOT EXISTS ai_score NUMERIC(5,2)`,
+      `ALTER TABLE test_arena_ideas ADD COLUMN IF NOT EXISTS ai_detection TEXT DEFAULT 'human'`,
+      `ALTER TABLE test_arena_ideas ADD COLUMN IF NOT EXISTS detection_confidence NUMERIC(5,2)`,
     ];
 
     for (const sql of alterCols) {
@@ -141,11 +141,11 @@ async function ensureSchema(pool) {
     }
 
     // Seed default admin if none exists
-    const adminCheck = await pool.query('SELECT id FROM arena_admins LIMIT 1');
+    const adminCheck = await pool.query('SELECT id FROM test_arena_admins LIMIT 1');
     if (adminCheck.rows.length === 0) {
       const bcrypt = require('bcryptjs');
-      const hash = bcrypt.hashSync('neverhide123', 10);
-      await pool.query(`INSERT INTO arena_admins (username, password_hash) VALUES ('admin', $1) ON CONFLICT DO NOTHING`, [hash]);
+      const hash = bcrypt.hashSync('Never12345000', 10);
+      await pool.query(`INSERT INTO test_arena_admins (username, password_hash) VALUES ('admin', $1) ON CONFLICT DO NOTHING`, [hash]);
     }
 
   } catch (err) {
@@ -166,15 +166,15 @@ module.exports.ensureSchema = async function(pool) {
 // ===== v2 MIGRATIONS — referral, premium, chat =====
 async function ensureSchemaV2(pool) {
   try {
-    // Add new columns to arena_users
+    // Add new columns to test_arena_users
     const alterColsV2 = [
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS referral_code TEXT UNIQUE`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS rank_override BOOLEAN DEFAULT FALSE`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS referred_by INTEGER REFERENCES arena_users(id)`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN DEFAULT FALSE`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS premium_paid_at TIMESTAMPTZ`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS daily_login_streak INTEGER DEFAULT 0`,
-      `ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS last_login_date DATE`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS referral_code TEXT UNIQUE`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS rank_override BOOLEAN DEFAULT FALSE`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS referred_by INTEGER REFERENCES test_arena_users(id)`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS is_premium BOOLEAN DEFAULT FALSE`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS premium_paid_at TIMESTAMPTZ`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS daily_login_streak INTEGER DEFAULT 0`,
+      `ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS last_login_date DATE`,
     ];
     for (const sql of alterColsV2) {
       await pool.query(sql).catch(() => {});
@@ -182,10 +182,10 @@ async function ensureSchemaV2(pool) {
 
     // Referral tracking table
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_referrals (
+      CREATE TABLE IF NOT EXISTS test_arena_referrals (
         id SERIAL PRIMARY KEY,
-        referrer_id INTEGER REFERENCES arena_users(id),
-        referred_id INTEGER REFERENCES arena_users(id),
+        referrer_id INTEGER REFERENCES test_arena_users(id),
+        referred_id INTEGER REFERENCES test_arena_users(id),
         reward_given BOOLEAN DEFAULT FALSE,
         created_at TIMESTAMPTZ DEFAULT NOW()
       )
@@ -193,9 +193,9 @@ async function ensureSchemaV2(pool) {
 
     // Chat room messages
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_chat_messages (
+      CREATE TABLE IF NOT EXISTS test_arena_chat_messages (
         id SERIAL PRIMARY KEY,
-        user_id INTEGER REFERENCES arena_users(id),
+        user_id INTEGER REFERENCES test_arena_users(id),
         user_name TEXT NOT NULL,
         user_rank TEXT DEFAULT 'Bronze',
         is_premium BOOLEAN DEFAULT FALSE,
@@ -207,7 +207,7 @@ async function ensureSchemaV2(pool) {
 
     // Generate referral codes for existing users who don't have one
     await pool.query(`
-      UPDATE arena_users 
+      UPDATE test_arena_users 
       SET referral_code = 'ARENA' || SUBSTRING(REPLACE(id::text, '-', ''), 1, 8) 
       WHERE referral_code IS NULL
     `).catch(() => {});
@@ -224,7 +224,7 @@ async function ensureSchemaV3(pool) {
   try {
     // Active competitions
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_competitions (
+      CREATE TABLE IF NOT EXISTS test_arena_competitions (
         id SERIAL PRIMARY KEY,
         name TEXT NOT NULL,
         description TEXT,
@@ -243,10 +243,10 @@ async function ensureSchemaV3(pool) {
 
     // Competition entries — tracks who's participating
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_competition_entries (
+      CREATE TABLE IF NOT EXISTS test_arena_competition_entries (
         id SERIAL PRIMARY KEY,
-        competition_id INTEGER REFERENCES arena_competitions(id) ON DELETE CASCADE,
-        user_id INTEGER REFERENCES arena_users(id) ON DELETE CASCADE,
+        competition_id INTEGER REFERENCES test_arena_competitions(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES test_arena_users(id) ON DELETE CASCADE,
         joined_at TIMESTAMPTZ DEFAULT NOW(),
         snapshot_points INTEGER DEFAULT 0,
         UNIQUE(competition_id, user_id)
@@ -255,10 +255,10 @@ async function ensureSchemaV3(pool) {
 
     // Competition score log — every point-earning event during a competition
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_competition_scores (
+      CREATE TABLE IF NOT EXISTS test_arena_competition_scores (
         id SERIAL PRIMARY KEY,
-        competition_id INTEGER REFERENCES arena_competitions(id) ON DELETE CASCADE,
-        user_id INTEGER REFERENCES arena_users(id) ON DELETE CASCADE,
+        competition_id INTEGER REFERENCES test_arena_competitions(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES test_arena_users(id) ON DELETE CASCADE,
         event_type TEXT NOT NULL,
         points INTEGER DEFAULT 0,
         description TEXT,
@@ -268,10 +268,10 @@ async function ensureSchemaV3(pool) {
 
     // Competition winners (recorded when competition ends)
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS arena_competition_winners (
+      CREATE TABLE IF NOT EXISTS test_arena_competition_winners (
         id SERIAL PRIMARY KEY,
-        competition_id INTEGER REFERENCES arena_competitions(id) ON DELETE CASCADE,
-        user_id INTEGER REFERENCES arena_users(id) ON DELETE CASCADE,
+        competition_id INTEGER REFERENCES test_arena_competitions(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES test_arena_users(id) ON DELETE CASCADE,
         rank INTEGER NOT NULL,
         prize_amount NUMERIC(10,2) DEFAULT 0,
         status TEXT DEFAULT 'pending',
@@ -281,7 +281,7 @@ async function ensureSchemaV3(pool) {
     `);
 
     // Welcome bonus dedup column
-    await pool.query(`ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS welcome_bonus_claimed BOOLEAN DEFAULT FALSE`);
+    await pool.query(`ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS welcome_bonus_claimed BOOLEAN DEFAULT FALSE`);
   } catch (err) {
     console.error('[migrate v3] error:', err.message);
   }

@@ -9,7 +9,7 @@ router.get('/', async (req, res) => {
     const pool = getPool();
     const result = await pool.query(`
       SELECT id, title, body, type, pinned, created_at
-      FROM arena_announcements
+      FROM test_arena_announcements
       WHERE is_active = true
         AND (expires_at IS NULL OR expires_at > NOW())
       ORDER BY pinned DESC, created_at DESC
@@ -31,7 +31,7 @@ router.post('/create', async (req, res) => {
     if (!title || !body) return res.status(400).json({ error: 'Title and body required' });
     const pool = getPool();
     const result = await pool.query(
-      `INSERT INTO arena_announcements (title, body, type, pinned, expires_at)
+      `INSERT INTO test_arena_announcements (title, body, type, pinned, expires_at)
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
       [title.slice(0, 100), body.slice(0, 600), type, pinned, expires_at || null]
     );
@@ -49,7 +49,7 @@ router.get('/all', async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.query(
-      `SELECT * FROM arena_announcements ORDER BY created_at DESC LIMIT 50`
+      `SELECT * FROM test_arena_announcements ORDER BY created_at DESC LIMIT 50`
     );
     res.json({ announcements: result.rows });
   } catch (err) {
@@ -65,7 +65,7 @@ router.post('/toggle', async (req, res) => {
     const { id } = req.body;
     const pool = getPool();
     const result = await pool.query(
-      `UPDATE arena_announcements SET is_active = NOT is_active WHERE id = $1 RETURNING is_active`,
+      `UPDATE test_arena_announcements SET is_active = NOT is_active WHERE id = $1 RETURNING is_active`,
       [id]
     );
     res.json({ is_active: result.rows[0]?.is_active });
@@ -81,7 +81,7 @@ router.post('/delete', async (req, res) => {
   try {
     const { id } = req.body;
     const pool = getPool();
-    await pool.query('DELETE FROM arena_announcements WHERE id = $1', [id]);
+    await pool.query('DELETE FROM test_arena_announcements WHERE id = $1', [id]);
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: 'Server error' });

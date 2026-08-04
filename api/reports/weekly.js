@@ -43,14 +43,14 @@ module.exports = async (req, res) => {
     const since = new Date(Date.now() - 30 * 86400000).toISOString();
     const ideasRes = await pool.query(
       `SELECT category, problem, solution, revenue, cost, ai_score, status, submitted_at
-       FROM arena_ideas WHERE ai_score > 0 AND submitted_at >= $1
+       FROM test_arena_ideas WHERE ai_score > 0 AND submitted_at >= $1
        ORDER BY ai_score DESC LIMIT 200`,
       [since]
     );
     const ideas = ideasRes.rows;
 
     // User stats
-    const usersRes = await pool.query(`SELECT name, cash_balance, status, created_at FROM arena_users WHERE status != 'banned'`);
+    const usersRes = await pool.query(`SELECT name, cash_balance, status, created_at FROM test_arena_users WHERE status != 'banned'`);
     const users = usersRes.rows;
 
     const newUsersThisWeek = users.filter(u => new Date(u.created_at) > new Date(Date.now() - 7 * 86400000)).length;

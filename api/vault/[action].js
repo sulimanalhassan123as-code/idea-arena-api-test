@@ -66,7 +66,7 @@ module.exports = async (req, res) => {
     try {
       const ideaRes = await pool.query(
         `SELECT i.*, u.name AS submitter_name, u.whatsapp AS submitter_whatsapp
-         FROM arena_ideas i LEFT JOIN arena_users u ON u.id = i.user_id
+         FROM test_arena_ideas i LEFT JOIN test_arena_users u ON u.id = i.user_id
          WHERE i.id = $1`, [idea_id]);
       if (ideaRes.rows.length === 0) return res.status(404).json({ error: 'Idea not found' });
       const idea = ideaRes.rows[0];

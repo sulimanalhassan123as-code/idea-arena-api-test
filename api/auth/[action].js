@@ -12,7 +12,7 @@ module.exports = async (req, res) => {
   
   const pool = getPool();
   await ensureSchema(pool);
-  await pool.query(`ALTER TABLE arena_users ADD COLUMN IF NOT EXISTS welcome_bonus_claimed BOOLEAN DEFAULT FALSE`).catch(() => {});
+  await pool.query(`ALTER TABLE test_arena_users ADD COLUMN IF NOT EXISTS welcome_bonus_claimed BOOLEAN DEFAULT FALSE`).catch(() => {});
   
   const action = req.query.action || (req.url?.split('/').pop()?.split('?')[0]);
   
@@ -31,13 +31,13 @@ module.exports = async (req, res) => {
       
       const fp = extractFingerprint(req);
       
-      const dup = await pool.query('SELECT id FROM arena_users WHERE fingerprint_hash = $1 OR whatsapp = $2 OR momo = $3', [fp.hash, whatsapp, momo]);
+      const dup = await pool.query('SELECT id FROM test_arena_users WHERE fingerprint_hash = $1 OR whatsapp = $2 OR momo = $3', [fp.hash, whatsapp, momo]);
       if (dup.rows.length > 0) return res.status(409).json({ error: 'Account already exists. Please login.' });
       
       // Create user WITH welcome bonus (granted exactly once at signup)
       // Do NOT include welcome_bonus_claimed in INSERT — column may not exist yet
       const result = await pool.query(
-        `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address, cash_balance, lifetime_earned)
+        `INSERT INTO test_arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address, cash_balance, lifetime_earned)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
         [sanitizeInput(name, 50), whatsapp, momo, hashPassword(password), fp.hash, JSON.stringify(fp.raw), fp.ip, WELCOME_BONUS]
       );
@@ -46,11 +46,11 @@ module.exports = async (req, res) => {
       // Log the welcome bonus transaction + mark as claimed (resilient if column missing)
       try {
         await pool.query(
-          `INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)`,
+          `INSERT INTO test_arena_transactions (user_id, type, description, amount, points, status) VALUES ($1,$2,$3,$4,0,$5)`,
           [u.id, 'bonus', '🎁 Welcome Bonus (unlocks at GH₵150 withdrawal threshold)', WELCOME_BONUS, 'locked']
         );
         // Mark welcome bonus as claimed — try to set the flag (may fail if column doesn't exist)
-        await pool.query('UPDATE arena_users SET welcome_bonus_claimed = TRUE WHERE id = $1', [u.id]).catch(() => {});
+        await pool.query('UPDATE test_arena_users SET welcome_bonus_claimed = TRUE WHERE id = $1', [u.id]).catch(() => {});
       } catch (_) {}
 
       // Send Telegram notification
@@ -71,13 +71,13 @@ module.exports = async (req, res) => {
       const referralCode = req.body.referralCode;
       if (referralCode && typeof referralCode === 'string' && referralCode.length <= 20) {
         try {
-          const referrer = await pool.query('SELECT id FROM arena_users WHERE referral_code = $1', [referralCode]);
+          const referrer = await pool.query('SELECT id FROM test_arena_users WHERE referral_code = $1', [referralCode]);
           if (referrer.rows.length > 0 && referrer.rows[0].id !== u.id) {
             const referrerId = referrer.rows[0].id;
-            await pool.query('UPDATE arena_users SET referred_by = $1 WHERE id = $2', [referrerId, u.id]);
-            await pool.query('INSERT INTO arena_referrals (referrer_id, referred_id, reward_given) VALUES ($1, $2, true)', [referrerId, u.id]);
-            await pool.query('UPDATE arena_users SET cash_balance = cash_balance + $1, lifetime_earned = COALESCE(lifetime_earned, 0) + $1, points = points + 20 WHERE id = $2', [2.00, referrerId]);
-            await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1, $2, $3, $4, 20, $5)', [referrerId, 'referral', 'Referral bonus - new user signup', 2.00, 'completed']);
+            await pool.query('UPDATE test_arena_users SET referred_by = $1 WHERE id = $2', [referrerId, u.id]);
+            await pool.query('INSERT INTO test_arena_referrals (referrer_id, referred_id, reward_given) VALUES ($1, $2, true)', [referrerId, u.id]);
+            await pool.query('UPDATE test_arena_users SET cash_balance = cash_balance + $1, lifetime_earned = COALESCE(lifetime_earned, 0) + $1, points = points + 20 WHERE id = $2', [2.00, referrerId]);
+            await pool.query('INSERT INTO test_arena_transactions (user_id, type, description, amount, points, status) VALUES ($1, $2, $3, $4, 20, $5)', [referrerId, 'referral', 'Referral bonus - new user signup', 2.00, 'completed']);
           }
         } catch (refErr) { console.error('Referral error:', refErr.message); }
       }
@@ -104,7 +104,7 @@ module.exports = async (req, res) => {
       if (isBotRequest(req)) return res.status(403).json({ error: 'Access denied' });
       if (!phone || !password) return res.status(400).json({ error: 'Phone and password required' });
       
-      const result = await pool.query('SELECT * FROM arena_users WHERE whatsapp = $1 OR momo = $1', [phone]);
+      const result = await pool.query('SELECT * FROM test_arena_users WHERE whatsapp = $1 OR momo = $1', [phone]);
       if (result.rows.length === 0) return res.status(401).json({ error: 'Account not found. Please sign up.' });
       
       const user = result.rows[0];
@@ -112,7 +112,7 @@ module.exports = async (req, res) => {
         return res.status(403).json({ error: `Suspended until ${new Date(user.suspended_until).toLocaleString()}` });
       }
       if (user.status === 'suspended' && user.suspended_until && new Date(user.suspended_until) <= new Date()) {
-        await pool.query('UPDATE arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', user.id]);
+        await pool.query('UPDATE test_arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', user.id]);
         user.status = 'active';
       }
       if (user.status === 'banned') return res.status(403).json({ error: 'Account permanently banned' });
@@ -122,7 +122,7 @@ module.exports = async (req, res) => {
       if (!comparePassword(password, user.password_hash)) return res.status(401).json({ error: 'Wrong password' });
       
       const fp = extractFingerprint(req);
-      await pool.query('UPDATE arena_users SET ip_address = $1, updated_at = NOW() WHERE id = $2', [fp.ip, user.id]);
+      await pool.query('UPDATE test_arena_users SET ip_address = $1, updated_at = NOW() WHERE id = $2', [fp.ip, user.id]);
 
       // ===== WELCOME BONUS MONITORING (login-time check) =====
       // Check if user already received welcome bonus. If not (old users who
@@ -135,13 +135,13 @@ module.exports = async (req, res) => {
         let alreadyClaimed = false;
         try {
           const bonusCheck = await pool.query(
-            'SELECT welcome_bonus_claimed FROM arena_users WHERE id = $1', [user.id]
+            'SELECT welcome_bonus_claimed FROM test_arena_users WHERE id = $1', [user.id]
           );
           alreadyClaimed = bonusCheck.rows[0]?.welcome_bonus_claimed === true;
         } catch (colErr) {
           // Column doesn't exist — fall back to transaction history check
           const txCheck = await pool.query(
-            `SELECT id FROM arena_transactions WHERE user_id = $1 AND type = 'bonus' AND description LIKE '%Welcome Bonus%' LIMIT 1`,
+            `SELECT id FROM test_arena_transactions WHERE user_id = $1 AND type = 'bonus' AND description LIKE '%Welcome Bonus%' LIMIT 1`,
             [user.id]
           );
           alreadyClaimed = txCheck.rows.length > 0;
@@ -150,15 +150,15 @@ module.exports = async (req, res) => {
         if (!alreadyClaimed) {
           // Old user who never got welcome bonus — grant it now (once)
           await pool.query(
-            `UPDATE arena_users SET cash_balance = cash_balance + $1, lifetime_earned = COALESCE(lifetime_earned, 0) + $1 WHERE id = $2`,
+            `UPDATE test_arena_users SET cash_balance = cash_balance + $1, lifetime_earned = COALESCE(lifetime_earned, 0) + $1 WHERE id = $2`,
             [WELCOME_BONUS, user.id]
           );
           await pool.query(
-            `INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1, $2, $3, $4, 0, $5)`,
+            `INSERT INTO test_arena_transactions (user_id, type, description, amount, points, status) VALUES ($1, $2, $3, $4, 0, $5)`,
             [user.id, 'bonus', '🎁 Welcome Bonus (retroactive — granted on first login after feature launch)', WELCOME_BONUS, 'locked']
           );
           // Try to set the flag (may fail if column doesn't exist — that's OK)
-          await pool.query('UPDATE arena_users SET welcome_bonus_claimed = TRUE WHERE id = $1', [user.id]).catch(() => {});
+          await pool.query('UPDATE test_arena_users SET welcome_bonus_claimed = TRUE WHERE id = $1', [user.id]).catch(() => {});
           console.log(`[welcome-bonus] Retroactive grant for user ${user.id} (${user.name})`);
         }
         // If alreadyClaimed === true, do nothing — bonus was already granted at signup. No duplicates.
@@ -168,7 +168,7 @@ module.exports = async (req, res) => {
       }
 
       // Refresh user balance after potential retroactive bonus
-      const refreshedUser = await pool.query('SELECT cash_balance, lifetime_earned FROM arena_users WHERE id = $1', [user.id]);
+      const refreshedUser = await pool.query('SELECT cash_balance, lifetime_earned FROM test_arena_users WHERE id = $1', [user.id]);
       const freshBal = parseFloat(refreshedUser.rows[0]?.cash_balance || user.cash_balance);
       const freshEarned = parseFloat(refreshedUser.rows[0]?.lifetime_earned || user.lifetime_earned || 0);
 
@@ -200,7 +200,7 @@ module.exports = async (req, res) => {
     const user = getAuthUser(req);
     if (!user) return res.status(401).json({ error: 'Not authenticated' });
     try {
-      const result = await pool.query('SELECT id, name, whatsapp, momo, rank, xp, points, cash_balance, lifetime_earned, lifetime_cashout, status, max_submissions_daily FROM arena_users WHERE id = $1', [user.id]);
+      const result = await pool.query('SELECT id, name, whatsapp, momo, rank, xp, points, cash_balance, lifetime_earned, lifetime_cashout, status, max_submissions_daily FROM test_arena_users WHERE id = $1', [user.id]);
       if (result.rows.length === 0) return res.status(404).json({ error: 'User not found' });
       const u = result.rows[0];
       res.json({ id: u.id, name: u.name, whatsapp: u.whatsapp, momo: u.momo, rank: u.rank, xp: u.xp || 0, points: u.points || 0, cashBalance: parseFloat(u.cash_balance), lifetimeEarned: parseFloat(u.lifetime_earned || 0), lifetimeCashout: parseFloat(u.lifetime_cashout || 0), status: u.status, maxSubmissionsDaily: u.max_submissions_daily || 3 });

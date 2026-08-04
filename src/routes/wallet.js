@@ -10,7 +10,7 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejec
 router.get('/balance', authenticateToken, async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT cash_balance, points, lifetime_earned, lifetime_cashout FROM arena_users WHERE id = $1',
+      'SELECT cash_balance, points, lifetime_earned, lifetime_cashout FROM test_arena_users WHERE id = $1',
       [req.user.id]
     );
     
@@ -36,7 +36,7 @@ router.post('/withdraw', authenticateToken, async (req, res) => {
     
     // Get user balance
     const userResult = await pool.query(
-      'SELECT cash_balance, momo, whatsapp, name FROM arena_users WHERE id = $1',
+      'SELECT cash_balance, momo, whatsapp, name FROM test_arena_users WHERE id = $1',
       [userId]
     );
     
@@ -51,7 +51,7 @@ router.post('/withdraw', authenticateToken, async (req, res) => {
     
     // Check if there's already a pending payout
     const existingPayout = await pool.query(
-      'SELECT id FROM arena_payouts WHERE user_id = $1 AND status = $2',
+      'SELECT id FROM test_arena_payouts WHERE user_id = $1 AND status = $2',
       [userId, 'pending']
     );
     
@@ -69,20 +69,20 @@ router.post('/withdraw', authenticateToken, async (req, res) => {
     
     // Create payout request
     const payout = await pool.query(
-      `INSERT INTO arena_payouts (user_id, amount, momo_number, network, status)
+      `INSERT INTO test_arena_payouts (user_id, amount, momo_number, network, status)
        VALUES ($1, $2, $3, $4, 'pending') RETURNING id, amount, requested_at`,
       [userId, balance, user.momo, network]
     );
     
     // Deduct from balance (held in escrow)
     await pool.query(
-      'UPDATE arena_users SET cash_balance = 0 WHERE id = $1',
+      'UPDATE test_arena_users SET cash_balance = 0 WHERE id = $1',
       [userId]
     );
     
     // Create transaction record
     await pool.query(
-      `INSERT INTO arena_transactions (user_id, type, description, amount, points, status)
+      `INSERT INTO test_arena_transactions (user_id, type, description, amount, points, status)
        VALUES ($1, 'cashout', $2, $3, 0, 'pending')`,
       [userId, `Withdrawal request to ${user.momo}`, -balance]
     );
@@ -105,7 +105,7 @@ router.post('/withdraw', authenticateToken, async (req, res) => {
 router.get('/transactions', authenticateToken, async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT * FROM arena_transactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50',
+      'SELECT * FROM test_arena_transactions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50',
       [req.user.id]
     );
     
@@ -128,8 +128,8 @@ router.get('/leaderboard', async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT name, points, lifetime_earned, rank, 
-              (SELECT COUNT(*) FROM arena_ideas WHERE user_id = arena_users.id) as idea_count
-       FROM arena_users 
+              (SELECT COUNT(*) FROM test_arena_ideas WHERE user_id = test_arena_users.id) as idea_count
+       FROM test_arena_users 
        WHERE status != 'suspended'
        ORDER BY lifetime_earned DESC 
        LIMIT 50`

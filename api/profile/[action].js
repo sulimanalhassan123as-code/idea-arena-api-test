@@ -24,7 +24,7 @@ module.exports = async (req, res) => {
 
     try {
       const pool = getPool();
-      const existing = await pool.query('SELECT id, password_hash, whatsapp, momo FROM arena_users WHERE id = $1', [authUser.id]);
+      const existing = await pool.query('SELECT id, password_hash, whatsapp, momo FROM test_arena_users WHERE id = $1', [authUser.id]);
       if (!existing.rows.length) return res.status(404).json({ error: 'User not found' });
       const user = existing.rows[0];
 
@@ -38,11 +38,11 @@ module.exports = async (req, res) => {
 
       // Check phone uniqueness if changed
       if (whatsapp && whatsapp !== user.whatsapp) {
-        const dup = await pool.query('SELECT id FROM arena_users WHERE (whatsapp = $1 OR momo = $1) AND id != $2', [whatsapp, authUser.id]);
+        const dup = await pool.query('SELECT id FROM test_arena_users WHERE (whatsapp = $1 OR momo = $1) AND id != $2', [whatsapp, authUser.id]);
         if (dup.rows.length) return res.status(409).json({ error: 'That WhatsApp number is already registered' });
       }
       if (momo && momo !== user.momo) {
-        const dup = await pool.query('SELECT id FROM arena_users WHERE (whatsapp = $1 OR momo = $1) AND id != $2', [momo, authUser.id]);
+        const dup = await pool.query('SELECT id FROM test_arena_users WHERE (whatsapp = $1 OR momo = $1) AND id != $2', [momo, authUser.id]);
         if (dup.rows.length) return res.status(409).json({ error: 'That MoMo number is already registered' });
       }
 
@@ -58,7 +58,7 @@ module.exports = async (req, res) => {
       vals.push(authUser.id);
 
       const updated = await pool.query(
-        `UPDATE arena_users SET ${sets.join(', ')} WHERE id = $${idx} RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
+        `UPDATE test_arena_users SET ${sets.join(', ')} WHERE id = $${idx} RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
         vals
       );
       const u = updated.rows[0];

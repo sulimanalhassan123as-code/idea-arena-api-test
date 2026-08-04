@@ -1,7 +1,8 @@
-// _lib/cors.js — hardened CORS, only allows your own domains
+// _lib/cors.js — hardened CORS, allows production + test domains
 const ALLOWED_ORIGINS = [
   'https://ideaarena.vercel.app',
   'https://idea-arena-ui.vercel.app',
+  'https://idea-arena-ui-test.vercel.app',
   'https://neverhide-vip.vercel.app',
   'https://neverhide-assistant.vercel.app',
 ];
@@ -14,7 +15,6 @@ function applyCors(req, res) {
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  // Anti-cloning / security headers
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');

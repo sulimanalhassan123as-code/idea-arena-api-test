@@ -25,7 +25,7 @@ module.exports = async (req, res) => {
     try {
       const result = await pool.query(
         `SELECT id, title, description, image_url, target_url, sponsor_name
-         FROM arena_ads
+         FROM test_arena_ads
          WHERE active = true
            AND (placement = $1 OR placement = 'all')
          ORDER BY random()
@@ -37,19 +37,19 @@ module.exports = async (req, res) => {
         // Also try dashboard as fallback so something always shows
         const fallback = await pool.query(
           `SELECT id, title, description, image_url, target_url, sponsor_name
-           FROM arena_ads
+           FROM test_arena_ads
            WHERE active = true
            ORDER BY random()
            LIMIT 1`
         );
         if (fallback.rows.length === 0) return res.json({ ad: null });
         const ad = fallback.rows[0];
-        pool.query('UPDATE arena_ads SET impressions = impressions + 1 WHERE id = $1', [ad.id]).catch(() => {});
+        pool.query('UPDATE test_arena_ads SET impressions = impressions + 1 WHERE id = $1', [ad.id]).catch(() => {});
         return res.json({ ad: formatAd(ad) });
       }
 
       const ad = result.rows[0];
-      pool.query('UPDATE arena_ads SET impressions = impressions + 1 WHERE id = $1', [ad.id]).catch(() => {});
+      pool.query('UPDATE test_arena_ads SET impressions = impressions + 1 WHERE id = $1', [ad.id]).catch(() => {});
       return res.json({ ad: formatAd(ad) });
 
     } catch (err) {
@@ -63,9 +63,9 @@ module.exports = async (req, res) => {
     const id = parseInt(req.query.id, 10);
     if (!id) return res.status(400).json({ error: 'Missing or invalid id' });
     try {
-      const result = await pool.query('SELECT target_url FROM arena_ads WHERE id = $1', [id]);
+      const result = await pool.query('SELECT target_url FROM test_arena_ads WHERE id = $1', [id]);
       if (result.rows.length === 0) return res.status(404).json({ error: 'Ad not found' });
-      pool.query('UPDATE arena_ads SET clicks = clicks + 1 WHERE id = $1', [id]).catch(() => {});
+      pool.query('UPDATE test_arena_ads SET clicks = clicks + 1 WHERE id = $1', [id]).catch(() => {});
       res.writeHead(302, { Location: result.rows[0].target_url });
       return res.end();
     } catch (err) {

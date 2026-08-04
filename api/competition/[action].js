@@ -12,12 +12,12 @@ module.exports = async (req, res) => {
     const _pool = getPool();
     try {
       // Check if tables exist with wrong column type (INTEGER user_id)
-      const check = await _pool.query(`SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'arena_competition_entries' AND column_name = 'user_id'`);
+      const check = await _pool.query(`SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'test_arena_competition_entries' AND column_name = 'user_id'`);
       if (check.rows.length > 0 && check.rows[0].data_type !== 'uuid') {
         // Old tables with INTEGER user_id exist — drop and recreate with UUID
-        await _pool.query(`DROP TABLE IF EXISTS arena_competition_winners CASCADE; DROP TABLE IF EXISTS arena_competition_scores CASCADE; DROP TABLE IF EXISTS arena_competition_entries CASCADE; DROP TABLE IF EXISTS arena_competitions CASCADE;`);
+        await _pool.query(`DROP TABLE IF EXISTS test_arena_competition_winners CASCADE; DROP TABLE IF EXISTS test_arena_competition_scores CASCADE; DROP TABLE IF EXISTS test_arena_competition_entries CASCADE; DROP TABLE IF EXISTS test_arena_competitions CASCADE;`);
       }
-      await _pool.query(`CREATE TABLE IF NOT EXISTS arena_competitions (id SERIAL PRIMARY KEY, name TEXT NOT NULL, description TEXT, type TEXT DEFAULT 'points', start_date TIMESTAMPTZ NOT NULL, end_date TIMESTAMPTZ NOT NULL, status TEXT DEFAULT 'upcoming', prize_pool NUMERIC(10,2) DEFAULT 0, prize_structure JSONB DEFAULT '[]', banner_color TEXT DEFAULT '#fdd835', is_active BOOLEAN DEFAULT TRUE, created_by TEXT, created_at TIMESTAMPTZ DEFAULT NOW()); CREATE TABLE IF NOT EXISTS arena_competition_entries (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id UUID, joined_at TIMESTAMPTZ DEFAULT NOW(), snapshot_points INTEGER DEFAULT 0, UNIQUE(competition_id, user_id)); CREATE TABLE IF NOT EXISTS arena_competition_scores (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id UUID, event_type TEXT NOT NULL, points INTEGER DEFAULT 0, description TEXT, created_at TIMESTAMPTZ DEFAULT NOW()); CREATE TABLE IF NOT EXISTS arena_competition_winners (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id UUID, rank INTEGER NOT NULL, prize_amount NUMERIC(10,2) DEFAULT 0, status TEXT DEFAULT 'pending', awarded_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW())`);
+      await _pool.query(`CREATE TABLE IF NOT EXISTS test_arena_competitions (id SERIAL PRIMARY KEY, name TEXT NOT NULL, description TEXT, type TEXT DEFAULT 'points', start_date TIMESTAMPTZ NOT NULL, end_date TIMESTAMPTZ NOT NULL, status TEXT DEFAULT 'upcoming', prize_pool NUMERIC(10,2) DEFAULT 0, prize_structure JSONB DEFAULT '[]', banner_color TEXT DEFAULT '#fdd835', is_active BOOLEAN DEFAULT TRUE, created_by TEXT, created_at TIMESTAMPTZ DEFAULT NOW()); CREATE TABLE IF NOT EXISTS test_arena_competition_entries (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id UUID, joined_at TIMESTAMPTZ DEFAULT NOW(), snapshot_points INTEGER DEFAULT 0, UNIQUE(competition_id, user_id)); CREATE TABLE IF NOT EXISTS test_arena_competition_scores (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id UUID, event_type TEXT NOT NULL, points INTEGER DEFAULT 0, description TEXT, created_at TIMESTAMPTZ DEFAULT NOW()); CREATE TABLE IF NOT EXISTS test_arena_competition_winners (id SERIAL PRIMARY KEY, competition_id INTEGER, user_id UUID, rank INTEGER NOT NULL, prize_amount NUMERIC(10,2) DEFAULT 0, status TEXT DEFAULT 'pending', awarded_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT NOW())`);
     } catch (e) { console.error('[competition table init]', e.message); }
   }
   const { action } = req.query;
@@ -28,7 +28,7 @@ module.exports = async (req, res) => {
       const pool = getPool();
       const now = new Date();
       const result = await pool.query(`
-        SELECT * FROM arena_competitions 
+        SELECT * FROM test_arena_competitions 
         WHERE is_active = TRUE 
         ORDER BY created_at DESC
       `);
@@ -61,7 +61,7 @@ module.exports = async (req, res) => {
       const competitionId = req.query.competitionId;
       if (!competitionId) return res.status(400).json({ error: 'Competition ID required' });
 
-      const compResult = await pool.query('SELECT * FROM arena_competitions WHERE id = $1 AND is_active = TRUE', [competitionId]);
+      const compResult = await pool.query('SELECT * FROM test_arena_competitions WHERE id = $1 AND is_active = TRUE', [competitionId]);
       if (compResult.rows.length === 0) return res.status(404).json({ error: 'Competition not found' });
       const comp = compResult.rows[0];
 
@@ -77,15 +77,15 @@ module.exports = async (req, res) => {
           SUM(cs.points) as competition_points,
           COUNT(cs.id) as event_count,
           RANK() OVER (ORDER BY SUM(cs.points) DESC) as competition_rank
-        FROM arena_competition_scores cs
-        JOIN arena_users u ON u.id = cs.user_id
+        FROM test_arena_competition_scores cs
+        JOIN test_arena_users u ON u.id = cs.user_id
         WHERE cs.competition_id = $1
         GROUP BY cs.user_id, u.name, u.rank, u.is_premium
         ORDER BY competition_points DESC
         LIMIT 100
       `, [competitionId]);
 
-      const totalResult = await pool.query('SELECT COUNT(DISTINCT user_id) as total FROM arena_competition_scores WHERE competition_id = $1', [competitionId]);
+      const totalResult = await pool.query('SELECT COUNT(DISTINCT user_id) as total FROM test_arena_competition_scores WHERE competition_id = $1', [competitionId]);
       const totalParticipants = parseInt(totalResult.rows[0].total);
 
       let myEntry = null;
@@ -96,8 +96,8 @@ module.exports = async (req, res) => {
             u.name,
             SUM(cs.points) as competition_points,
             RANK() OVER (ORDER BY SUM(cs.points) DESC) as competition_rank
-          FROM arena_competition_scores cs
-          JOIN arena_users u ON u.id = cs.user_id
+          FROM test_arena_competition_scores cs
+          JOIN test_arena_users u ON u.id = cs.user_id
           WHERE cs.competition_id = $1
           GROUP BY cs.user_id, u.name
           HAVING cs.user_id = $2
@@ -154,11 +154,11 @@ module.exports = async (req, res) => {
       const { competitionId } = req.body;
       if (!competitionId) return res.status(400).json({ error: 'Competition ID required' });
 
-      const comp = await pool.query('SELECT * FROM arena_competitions WHERE id = $1 AND is_active = TRUE', [competitionId]);
+      const comp = await pool.query('SELECT * FROM test_arena_competitions WHERE id = $1 AND is_active = TRUE', [competitionId]);
       if (comp.rows.length === 0) return res.status(404).json({ error: 'Competition not found' });
 
       await pool.query(`
-        INSERT INTO arena_competition_entries (competition_id, user_id, snapshot_points)
+        INSERT INTO test_arena_competition_entries (competition_id, user_id, snapshot_points)
         VALUES ($1, $2, $3)
         ON CONFLICT (competition_id, user_id) DO NOTHING
       `, [competitionId, user.id, user.points || 0]);
@@ -179,10 +179,10 @@ module.exports = async (req, res) => {
       const result = await pool.query(`
         SELECT 
           c.id, c.name, c.start_date, c.end_date, c.prize_pool,
-          (SELECT COALESCE(SUM(points),0) FROM arena_competition_scores WHERE competition_id = c.id AND user_id = $1) as my_points,
-          (SELECT COUNT(*) FROM arena_competition_scores WHERE competition_id = c.id AND user_id = $1) as my_events,
-          (SELECT COUNT(DISTINCT user_id) FROM arena_competition_scores WHERE competition_id = c.id) as total_participants
-        FROM arena_competitions c
+          (SELECT COALESCE(SUM(points),0) FROM test_arena_competition_scores WHERE competition_id = c.id AND user_id = $1) as my_points,
+          (SELECT COUNT(*) FROM test_arena_competition_scores WHERE competition_id = c.id AND user_id = $1) as my_events,
+          (SELECT COUNT(DISTINCT user_id) FROM test_arena_competition_scores WHERE competition_id = c.id) as total_participants
+        FROM test_arena_competitions c
         WHERE c.is_active = TRUE
         ORDER BY c.created_at DESC
       `, [user.id]);
@@ -214,7 +214,7 @@ module.exports = async (req, res) => {
       if (!name || !startDate || !endDate) return res.status(400).json({ error: 'Name, start date, and end date are required' });
 
       const result = await pool.query(`
-        INSERT INTO arena_competitions (name, description, type, start_date, end_date, prize_pool, prize_structure, banner_color, created_by)
+        INSERT INTO test_arena_competitions (name, description, type, start_date, end_date, prize_pool, prize_structure, banner_color, created_by)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING id, name, start_date, end_date, prize_pool
       `, [
@@ -237,8 +237,8 @@ module.exports = async (req, res) => {
 
       // Auto-join all active users
       await pool.query(`
-        INSERT INTO arena_competition_entries (competition_id, user_id, snapshot_points)
-        SELECT $1, id, points FROM arena_users WHERE status = 'active'
+        INSERT INTO test_arena_competition_entries (competition_id, user_id, snapshot_points)
+        SELECT $1, id, points FROM test_arena_users WHERE status = 'active'
         ON CONFLICT DO NOTHING
       `, [result.rows[0].id]).catch(() => {});  // non-fatal if auto-join fails
 
@@ -266,8 +266,8 @@ module.exports = async (req, res) => {
       const pool = getPool();
       const result = await pool.query(`
         SELECT c.*, 
-          (SELECT COUNT(DISTINCT user_id) FROM arena_competition_scores WHERE competition_id = c.id) as participant_count
-        FROM arena_competitions c
+          (SELECT COUNT(DISTINCT user_id) FROM test_arena_competition_scores WHERE competition_id = c.id) as participant_count
+        FROM test_arena_competitions c
         ORDER BY c.created_at DESC
       `);
       return res.json({ competitions: result.rows.map(c => ({
@@ -298,20 +298,20 @@ module.exports = async (req, res) => {
       const { competitionId, autoReward } = req.body;
       if (!competitionId) return res.status(400).json({ error: 'Competition ID required' });
 
-      await pool.query('UPDATE arena_competitions SET is_active = FALSE, status = $1 WHERE id = $2', ['ended', competitionId]);
+      await pool.query('UPDATE test_arena_competitions SET is_active = FALSE, status = $1 WHERE id = $2', ['ended', competitionId]);
 
       if (autoReward) {
         const winnersResult = await pool.query(`
           SELECT user_id, SUM(points) as total_points,
             RANK() OVER (ORDER BY SUM(points) DESC) as comp_rank
-          FROM arena_competition_scores
+          FROM test_arena_competition_scores
           WHERE competition_id = $1
           GROUP BY user_id
           ORDER BY total_points DESC
           LIMIT 50
         `, [competitionId]);
 
-        const comp = await pool.query('SELECT prize_structure, prize_pool FROM arena_competitions WHERE id = $1', [competitionId]);
+        const comp = await pool.query('SELECT prize_structure, prize_pool FROM test_arena_competitions WHERE id = $1', [competitionId]);
         const prizeStructure = comp.rows[0]?.prize_structure || [];
         const winnersList = [];
 
@@ -326,10 +326,10 @@ module.exports = async (req, res) => {
             }
           }
           if (prize > 0) {
-            await pool.query('UPDATE arena_users SET cash_balance = cash_balance + $1, lifetime_earned = lifetime_earned + $1 WHERE id = $2', [prize, w.user_id]);
-            await pool.query('INSERT INTO arena_transactions (user_id, type, description, amount, points, status) VALUES ($1, $2, $3, $4, 0, $5)', [w.user_id, 'competition_prize', 'Competition prize (Rank ' + w.comp_rank + ')', prize, 'paid']);
+            await pool.query('UPDATE test_arena_users SET cash_balance = cash_balance + $1, lifetime_earned = lifetime_earned + $1 WHERE id = $2', [prize, w.user_id]);
+            await pool.query('INSERT INTO test_arena_transactions (user_id, type, description, amount, points, status) VALUES ($1, $2, $3, $4, 0, $5)', [w.user_id, 'competition_prize', 'Competition prize (Rank ' + w.comp_rank + ')', prize, 'paid']);
           }
-          await pool.query('INSERT INTO arena_competition_winners (competition_id, user_id, rank, prize_amount, status, awarded_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT DO NOTHING', [competitionId, w.user_id, parseInt(w.comp_rank), prize, prize > 0 ? 'awarded' : 'recorded']);
+          await pool.query('INSERT INTO test_arena_competition_winners (competition_id, user_id, rank, prize_amount, status, awarded_at) VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT DO NOTHING', [competitionId, w.user_id, parseInt(w.comp_rank), prize, prize > 0 ? 'awarded' : 'recorded']);
           if (parseInt(w.comp_rank) <= 10) winnersList.push({ rank: parseInt(w.comp_rank), userId: w.user_id, prize });
         }
 
@@ -350,7 +350,7 @@ module.exports = async (req, res) => {
     try {
       const pool = getPool();
       const { competitionId } = req.body;
-      await pool.query('DELETE FROM arena_competitions WHERE id = $1', [competitionId]);
+      await pool.query('DELETE FROM test_arena_competitions WHERE id = $1', [competitionId]);
       return res.json({ success: true, message: 'Competition deleted' });
     } catch (err) {
       console.error('[competition/admin-delete] error:', err.message);

@@ -13,7 +13,7 @@ module.exports = async (req, res) => {
       const pool = getPool();
       const result = await pool.query(`
         SELECT id, title, body, type, pinned, created_at
-        FROM arena_announcements
+        FROM test_arena_announcements
         WHERE is_active = true
           AND (expires_at IS NULL OR expires_at > NOW())
         ORDER BY pinned DESC, created_at DESC
@@ -37,7 +37,7 @@ module.exports = async (req, res) => {
     try {
       const pool = getPool();
       const result = await pool.query(
-        'SELECT * FROM arena_announcements ORDER BY created_at DESC LIMIT 50'
+        'SELECT * FROM test_arena_announcements ORDER BY created_at DESC LIMIT 50'
       );
       return res.json({ announcements: result.rows });
     } catch (err) {
@@ -53,7 +53,7 @@ module.exports = async (req, res) => {
       if (!title || !body) return res.status(400).json({ error: 'Title and body required' });
       const pool = getPool();
       const result = await pool.query(
-        `INSERT INTO arena_announcements (title, body, type, pinned, expires_at)
+        `INSERT INTO test_arena_announcements (title, body, type, pinned, expires_at)
          VALUES ($1, $2, $3, $4, $5) RETURNING *`,
         [String(title).slice(0, 100), String(body).slice(0, 600), type, pinned, expires_at || null]
       );
@@ -71,7 +71,7 @@ module.exports = async (req, res) => {
       if (!id) return res.status(400).json({ error: 'ID required' });
       const pool = getPool();
       const result = await pool.query(
-        'UPDATE arena_announcements SET is_active = NOT is_active WHERE id = $1 RETURNING is_active',
+        'UPDATE test_arena_announcements SET is_active = NOT is_active WHERE id = $1 RETURNING is_active',
         [id]
       );
       if (result.rows.length === 0) return res.status(404).json({ error: 'Announcement not found' });
@@ -88,7 +88,7 @@ module.exports = async (req, res) => {
       const { id } = req.body;
       if (!id) return res.status(400).json({ error: 'ID required' });
       const pool = getPool();
-      await pool.query('DELETE FROM arena_announcements WHERE id = $1', [id]);
+      await pool.query('DELETE FROM test_arena_announcements WHERE id = $1', [id]);
       return res.json({ ok: true });
     } catch (err) {
       console.error('[announcements] delete error:', err.message);

@@ -1,6 +1,6 @@
 async function ensureAdsTable(pool) {
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS arena_ads (
+    CREATE TABLE IF NOT EXISTS test_arena_ads (
       id SERIAL PRIMARY KEY,
       sponsor_name TEXT NOT NULL,
       title TEXT NOT NULL,
@@ -15,8 +15,8 @@ async function ensureAdsTable(pool) {
     );
   `);
   // Safely add new columns to existing tables
-  await pool.query(`ALTER TABLE arena_ads ADD COLUMN IF NOT EXISTS description TEXT`).catch(() => {});
-  await pool.query(`ALTER TABLE arena_ads ALTER COLUMN image_url DROP NOT NULL`).catch(() => {});
+  await pool.query(`ALTER TABLE test_arena_ads ADD COLUMN IF NOT EXISTS description TEXT`).catch(() => {});
+  await pool.query(`ALTER TABLE test_arena_ads ALTER COLUMN image_url DROP NOT NULL`).catch(() => {});
 }
 
 module.exports = { ensureAdsTable };

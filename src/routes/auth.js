@@ -38,7 +38,7 @@ router.post('/signup', authLimiter, async (req, res) => {
     
     // Create user
     const result = await pool.query(
-      `INSERT INTO arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address)
+      `INSERT INTO test_arena_users (name, whatsapp, momo, password_hash, fingerprint_hash, device_info, ip_address)
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, name, whatsapp, momo, rank, xp, points, cash_balance, status`,
       [name, whatsapp, momo, passwordHash, fp.hash, JSON.stringify(fp.raw), fp.ip]
     );
@@ -86,7 +86,7 @@ router.post('/login', authLimiter, async (req, res) => {
     }
     
     const result = await pool.query(
-      'SELECT * FROM arena_users WHERE whatsapp = $1 OR momo = $1',
+      'SELECT * FROM test_arena_users WHERE whatsapp = $1 OR momo = $1',
       [identifier]
     );
     
@@ -106,7 +106,7 @@ router.post('/login', authLimiter, async (req, res) => {
     
     // Auto-unsuspend if time passed
     if (user.status === 'suspended' && user.suspended_until && new Date(user.suspended_until) <= new Date()) {
-      await pool.query('UPDATE arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', user.id]);
+      await pool.query('UPDATE test_arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', user.id]);
       user.status = 'active';
     }
     
@@ -118,7 +118,7 @@ router.post('/login', authLimiter, async (req, res) => {
     // Update IP and device on login
     const fp = extractFingerprint(req);
     await pool.query(
-      'UPDATE arena_users SET ip_address = $1, updated_at = NOW() WHERE id = $2',
+      'UPDATE test_arena_users SET ip_address = $1, updated_at = NOW() WHERE id = $2',
       [fp.ip, user.id]
     );
     
@@ -161,7 +161,7 @@ router.get('/me', async (req, res) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const result = await pool.query(
-      'SELECT id, name, whatsapp, momo, rank, xp, points, cash_balance, lifetime_earned, lifetime_cashout, status, max_submissions_daily FROM arena_users WHERE id = $1',
+      'SELECT id, name, whatsapp, momo, rank, xp, points, cash_balance, lifetime_earned, lifetime_cashout, status, max_submissions_daily FROM test_arena_users WHERE id = $1',
       [decoded.id]
     );
     

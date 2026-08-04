@@ -60,7 +60,7 @@ function extractFingerprint(req) {
 // Check for duplicate accounts (same fingerprint, Momo, or WhatsApp)
 async function checkDuplicateAccount(pool, fingerprint, whatsapp, momo) {
   const result = await pool.query(
-    'SELECT id, name, whatsapp, momo FROM arena_users WHERE fingerprint_hash = $1 OR whatsapp = $2 OR momo = $3',
+    'SELECT id, name, whatsapp, momo FROM test_arena_users WHERE fingerprint_hash = $1 OR whatsapp = $2 OR momo = $3',
     [fingerprint.hash, whatsapp, momo]
   );
   return result.rows.length > 0 ? result.rows[0] : null;
@@ -100,7 +100,7 @@ function authenticateAdmin(req, res, next) {
 // Check if user is suspended
 async function checkSuspension(pool, userId) {
   const result = await pool.query(
-    'SELECT status, suspended_until FROM arena_users WHERE id = $1',
+    'SELECT status, suspended_until FROM test_arena_users WHERE id = $1',
     [userId]
   );
   
@@ -116,7 +116,7 @@ async function checkSuspension(pool, userId) {
       };
     } else if (user.suspended_until && new Date(user.suspended_until) <= new Date()) {
       // Auto-unsuspend
-      await pool.query('UPDATE arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', userId]);
+      await pool.query('UPDATE test_arena_users SET status = $1, suspended_until = NULL WHERE id = $2', ['active', userId]);
       return { suspended: false };
     }
   }
@@ -128,7 +128,7 @@ async function checkSuspension(pool, userId) {
 async function checkDailyLimit(pool, userId) {
   const today = new Date().toISOString().split('T')[0];
   const result = await pool.query(
-    'SELECT submissions_today, last_submission_date, max_submissions_daily, rank FROM arena_users WHERE id = $1',
+    'SELECT submissions_today, last_submission_date, max_submissions_daily, rank FROM test_arena_users WHERE id = $1',
     [userId]
   );
   
@@ -139,7 +139,7 @@ async function checkDailyLimit(pool, userId) {
   // Reset daily counter if it's a new day
   if (user.last_submission_date !== today) {
     await pool.query(
-      'UPDATE arena_users SET submissions_today = 0, last_submission_date = $1 WHERE id = $2',
+      'UPDATE test_arena_users SET submissions_today = 0, last_submission_date = $1 WHERE id = $2',
       [today, userId]
     );
     user.submissions_today = 0;

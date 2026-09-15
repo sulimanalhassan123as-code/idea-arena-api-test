@@ -73,7 +73,7 @@ module.exports = async (req, res) => {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: 'llama3-70b-8192',
+          model: 'openai/gpt-oss-120b',
           max_tokens: 1200,
           temperature: 0.4,
           messages: [

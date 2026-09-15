@@ -96,9 +96,9 @@ Respond in JSON format ONLY:
 
     const response = await groq.chat.completions.create({
       messages: [{ role: 'user', content: prompt }],
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b',
       temperature: 0.1,
-      max_tokens: 500,
+      max_tokens: 800,
       response_format: { type: 'json_object' },
     });
 
@@ -138,9 +138,9 @@ Respond in JSON format ONLY:
 
     const response = await groq.chat.completions.create({
       messages: [{ role: 'user', content: prompt }],
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b',
       temperature: 0.3,
-      max_tokens: 400,
+      max_tokens: 700,
       response_format: { type: 'json_object' },
     });
 

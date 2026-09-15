@@ -89,9 +89,9 @@ Text to analyze: """${text}"""
 Respond in JSON ONLY: {"isAi": true/false, "confidence": 0-100, "reasons": ["reason1", ...]}
 Remember: when in doubt, say human (isAi: false).`
       }],
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b',
       temperature: 0.1,
-      max_tokens: 300,
+      max_tokens: 600,
       response_format: { type: 'json_object' },
     });
     return JSON.parse(response.choices[0]?.message?.content);
@@ -121,9 +121,9 @@ Write feedback like a warm, encouraging local mentor talking directly to the per
 
 Respond JSON ONLY: {"originality":0-100,"clarity":0-100,"feasibility":0-100,"income_potential":0-100,"overall_score":0-100,"feedback":"brief, warm, and specific to their idea"}`
       }],
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b',
       temperature: 0.4,
-      max_tokens: 300,
+      max_tokens: 600,
       response_format: { type: 'json_object' },
     });
     return JSON.parse(response.choices[0]?.message?.content);
